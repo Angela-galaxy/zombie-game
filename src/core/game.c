@@ -38,16 +38,22 @@ void game_update(Game* g, float dt)
     if (g->state != GAME_STATE_PLAYING) return;
 
     g->time += dt;
-    horde_update(&g->horde, dt);
-    /* TODO: 移動、碰撞（吃人＋1／被炸－1）、生成物件、計分 */
+    horde_update(&g->horde, dt);   /* 殭屍群移動、跳躍、重力 */
+
+    /* 吃人：碰到的人消失、殭屍 +1 */
+    horde_eat_humans(&g->horde, g->entities.humans, g->entities.humanCount);
+
+    /* TODO: 碰撞（被炸－1）、生成物件、計分 */
 }
 
 void game_handle_input(Game* g, bool jump, bool hold)
 {
-    (void)g;
-    (void)jump;
+    if (g->state != GAME_STATE_PLAYING) return;
+
+    if (jump) horde_jump(&g->horde);   /* 依序跟跳 */
+
     (void)hold;
-    /* TODO: 跳躍；龍滑翔／氣球下降／海嘯維持浪高用 hold */
+    /* TODO: 龍滑翔／氣球下降／海嘯維持浪高用 hold */
 }
 
 bool game_is_cleared(const Game* g)
