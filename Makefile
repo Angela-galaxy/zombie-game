@@ -25,10 +25,15 @@ ifeq ($(OS),Windows_NT)
   TARGET  := zombie.exe
   LDFLAGS := -lraylib -lopengl32 -lgdi32 -lwinmm
   RM      := rm -f
+  # gcc 所在資料夾＝Raylib DLL 所在；連結後自動複製到 exe 旁邊，
+  # 這樣雙擊 zombie.exe 就不會跳「找不到 libraylib.dll」
+  GCC_BIN := $(shell dirname $(shell which gcc))/
+  COPYDLL := cp "$(GCC_BIN)libraylib.dll" "$(GCC_BIN)glfw3.dll" .
 else
   TARGET  := zombie
   LDFLAGS := -lraylib -lm -lpthread -ldl -lrt -lX11
   RM      := rm -f
+  COPYDLL := @:
 endif
 
 .PHONY: all run clean
@@ -37,6 +42,7 @@ all: $(TARGET)
 
 $(TARGET): $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+	$(COPYDLL)
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
