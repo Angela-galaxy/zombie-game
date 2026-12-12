@@ -1,0 +1,15 @@
+# 編譯產物
+*.o
+*.exe
+zombie
+*.obj
+*.dll
+
+# 編輯器／系統
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Raylib 素材快取（若有）
+*.cache
