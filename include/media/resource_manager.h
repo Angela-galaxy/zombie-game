@@ -6,6 +6,7 @@
 #ifndef RESOURCE_MANAGER_H
 #define RESOURCE_MANAGER_H
 
+#include <stddef.h>
 #include <raylib.h>
 
 /* 載入一張圖（已載入過會直接回傳快取）；路徑為 NULL 時回傳黑色全透明圖 */

@@ -7,6 +7,8 @@
 #ifndef LEVEL_H
 #define LEVEL_H
 
+#include <stddef.h>
+
 #define NUM_LEVELS 10   /* ★ 關卡總數：想改幾關，改這裡 */
 
 typedef struct {

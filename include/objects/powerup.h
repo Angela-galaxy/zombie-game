@@ -13,6 +13,7 @@
 #define POWERUP_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include "vector2d.h"
 
 #define SKILL_DURATION 10.0f   /* 技能持續秒數（原版風格，可調整） */

@@ -5,6 +5,7 @@
  *   maxLevelUnlock = 滿級解鎖關卡（0 = 無升級系統）
  */
 #include "objects/powerup.h"
+#include <stddef.h>
 #include <stdlib.h>
 
 static const SkillInfo SKILLS[SKILL_COUNT - 1] = {

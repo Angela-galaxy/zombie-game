@@ -10,6 +10,8 @@
 #ifndef THEME_H
 #define THEME_H
 
+#include <stddef.h>
+
 #define NUM_THEMES 3   /* 風格數量：聖誕節、中國新年、期末考 */
 
 typedef enum {

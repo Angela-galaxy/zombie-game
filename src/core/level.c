@@ -3,6 +3,7 @@
  * ★ 想改關卡數：改 level.h 的 NUM_LEVELS，並增減下面的列。
  *   其他程式完全不用動（迴圈都讀 NUM_LEVELS）。
  */
+#include <stddef.h>
 #include "core/level.h"
 
 const LevelInfo LEVELS[NUM_LEVELS] = {
