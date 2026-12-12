@@ -1,8 +1,9 @@
 # Makefile —— Zombie Tsunami（Raylib 版）
 #
-# ★ 使用前請先安裝工具鏈（目前這台電腦還沒裝）：
-#   1. GCC：MinGW-w64 或 MSYS2（提供 gcc 與 make）
-#   2. Raylib：下載含標頭檔與函式庫的版本，並讓 gcc 找得到
+# ★ 工具鏈：MSYS2（C:\msys64）＋ ucrt64 環境的 GCC／make／Raylib。
+#   請從開始功能表開「MSYS2 UCRT64」再 cd 到本目錄執行 make；
+#   或在 PowerShell 先設：
+#   $env:Path = 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin;' + $env:Path
 #
 # 常用指令：
 #   make         編譯
@@ -23,7 +24,7 @@ OBJ := $(SRC:.c=.o)
 ifeq ($(OS),Windows_NT)
   TARGET  := zombie.exe
   LDFLAGS := -lraylib -lopengl32 -lgdi32 -lwinmm
-  RM      := del /Q
+  RM      := rm -f
 else
   TARGET  := zombie
   LDFLAGS := -lraylib -lm -lpthread -ldl -lrt -lX11

@@ -32,11 +32,10 @@ Makefile            編譯腳本（Raylib 版）
 | 風格負責人 | theme.c（開 `feature/theme` 分支） |
 
 ## 編譯與執行
-> 目前這台電腦**還沒裝 GCC 與 Raylib**，需先安裝。
+> 本機已裝好 **MSYS2**（`C:\msys64`）＋ ucrt64 的 GCC／make／Raylib。
 
-1. 安裝 **MinGW-w64**（或 MSYS2）取得 `gcc` 與 `make`。
-2. 安裝 **Raylib**，確保 `gcc` 找得到標頭檔與函式庫。
-3. 在專案根目錄執行：
+1. 從開始功能表開 **「MSYS2 UCRT64」**（或在 PowerShell 先設 `$env:Path = 'C:\msys64\ucrt64\bin;C:\msys64\usr\bin;' + $env:Path`）。
+2. `cd` 到專案根目錄後執行：
    ```sh
    make         # 編譯
    make run     # 執行
