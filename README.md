@@ -1,7 +1,6 @@
 # Zombie Tsunami（課程專題）
 
-以《Zombie Tsunami》為靈感的 C 語言橫向捲軸小遊戲。
-吃人變多、躲炸彈、開寶箱拿技能、集金幣過關。
+以《Zombie Tsunami》為靈感的小遊戲。
 
 ## 技術棧
 - **語言**：C（C11）
