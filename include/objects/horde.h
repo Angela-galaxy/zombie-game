@@ -9,7 +9,12 @@
  *   全死      → Game Over（飛碟技能期間豁免）
  *
  * 移動：整群以 HORDE_RUN_SPEED 自動往右跑（鏡頭跟著 pos.x 走）。
- * 跳躍：依序跟跳——最前面那隻先跳，後面每隻在「跑到同一個 x 位置」時才跳。
+ * 疊放：每一「排」最多疊 2 隻（HORDE_STACK_MAX）。上面那隻踩在下面那隻頭上，
+ *       並往後錯開 HORDE_STACK_SHIFT 像素，讓玩家看得出有兩隻。
+ *       排列順序：0 = 第 1 排下層、1 = 第 1 排上層、2 = 第 2 排下層……
+ *       （繪製時請先畫下層再畫上層，上層才會蓋在前面）
+ * 跳躍：依序跟跳——最前面那排先跳，後面每排在「跑到同一個 x 位置」時才跳；
+ *       同一排上下兩隻一起跳，疊放不會散掉。
  */
 #ifndef HORDE_H
 #define HORDE_H
@@ -25,8 +30,11 @@
 #define HORDE_RUN_SPEED    220.0f   /* 往右跑的速度（像素/秒） */
 #define HORDE_START_X      200.0f   /* 開局時最前面那隻的 x */
 #define HORDE_GROUND_Y     400.0f   /* 地面 y（殭屍腳底的位置；畫面高 450） */
-#define HORDE_SPACING      18.0f    /* 殭屍間距（隻數少時） */
-#define HORDE_MAX_LENGTH   280.0f   /* 隊伍最長幾像素；隻數多時自動擠緊 */
+#define HORDE_SPACING      18.0f    /* 排與排的間距（排數少時） */
+#define HORDE_MAX_LENGTH   280.0f   /* 隊伍最長幾像素；排數多時自動擠緊 */
+#define HORDE_STACK_MAX    2        /* 每排最多疊幾隻 */
+#define HORDE_STACK_RISE   26.0f    /* 上層比下層高幾像素（< ZOMBIE_HEIGHT，稍微重疊） */
+#define HORDE_STACK_SHIFT  8.0f     /* 上層往後錯開幾像素（讓兩隻都看得到） */
 
 typedef struct {
     Vector2D  pos;            /* 群體位置（＝最前面那隻的左上角） */
@@ -35,7 +43,7 @@ typedef struct {
     bool      onGround;       /* 最前面那隻是否在地面上 */
     float     groundY;        /* 地面 y */
 
-    Zombie    members[HORDE_MAX_VISIBLE]; /* 看得到的殭屍（0 = 最前面） */
+    Zombie    members[HORDE_MAX_VISIBLE]; /* 看得到的殭屍（順序見上方「疊放」說明） */
 
     /* --- 技能（變身）狀態 --- */
     SkillType currentSkill;   /* 目前形態；SKILL_NONE = 一般 */
@@ -52,7 +60,7 @@ void horde_grow(Horde* h, int n);
 void horde_shrink(Horde* h, int n);
 
 /* 跳躍（玩家按跳鍵時呼叫）：最前面那隻在地上才有效，
- * 後面的殭屍依序延遲跟跳。回傳是否真的起跳。 */
+ * 後面的排依序延遲跟跳。回傳是否真的起跳。 */
 bool horde_jump(Horde* h);
 
 /* 啟動技能：切換形態並開始倒數 duration 秒 */
@@ -71,8 +79,12 @@ Rect horde_get_rect(const Horde* h);
 /* 畫面上看得到幾隻（＝ min(count, HORDE_MAX_VISIBLE)） */
 int horde_visible_count(const Horde* h);
 
-/* 目前的殭屍間距（隻數越多越擠） */
+/* 目前的排距（排數越多越擠） */
 float horde_spacing(const Horde* h);
+
+/* 第 i 隻在第幾排（0 = 最前面）、第幾層（0 = 下層、1 = 上層） */
+int horde_slot_column(int i);
+int horde_slot_layer(int i);
 
 /* 殭屍群是否全滅？（Game Over 判定用） */
 bool horde_is_empty(const Horde* h);

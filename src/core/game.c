@@ -40,6 +40,11 @@ void game_update(Game* g, float dt)
     g->time += dt;
     horde_update(&g->horde, dt);   /* 殭屍群移動、跳躍、重力 */
 
+    /* 人：動畫、從天空墜落 */
+    for (int i = 0; i < g->entities.humanCount; i++) {
+        human_update(&g->entities.humans[i], dt, g->horde.groundY);
+    }
+
     /* 吃人：碰到的人消失、殭屍 +1 */
     horde_eat_humans(&g->horde, g->entities.humans, g->entities.humanCount);
 

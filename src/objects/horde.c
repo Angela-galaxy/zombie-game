@@ -2,10 +2,23 @@
 #include "objects/horde.h"
 #include <stddef.h>
 
-/* 第 i 隻（0 = 最前面）該站的 x 位置 */
+/* 目前有幾排 */
+static int column_count(const Horde* h)
+{
+    return (horde_visible_count(h) + HORDE_STACK_MAX - 1) / HORDE_STACK_MAX;
+}
+
+/* 第 i 隻該站的 x 位置：排距往後排，上層再往後錯開一點 */
 static float slot_x(const Horde* h, int i)
 {
-    return h->pos.x - (float)i * horde_spacing(h);
+    float x = h->pos.x - (float)horde_slot_column(i) * horde_spacing(h);
+    return x - (float)horde_slot_layer(i) * HORDE_STACK_SHIFT;
+}
+
+/* 第 i 隻腳底踩的高度：下層踩地面，上層踩在下層頭上 */
+static float slot_ground(const Horde* h, int i)
+{
+    return h->groundY - (float)horde_slot_layer(i) * HORDE_STACK_RISE;
 }
 
 /* 讓 members[] 跟 count 對齊：
@@ -17,7 +30,18 @@ static void sync_members(Horde* h)
         Zombie* z = &h->members[i];
         if (i < visible) {
             if (!z->alive) {
-                zombie_init(z, slot_x(h, i), h->groundY - ZOMBIE_HEIGHT, i);
+                zombie_init(z, slot_x(h, i), slot_ground(h, i) - ZOMBIE_HEIGHT, i);
+                /* 疊到上層時跟下層同步：下層在空中就跟著它的高度與速度，
+                 * 下層排了跳躍就一起排，疊放才不會散 */
+                if (horde_slot_layer(i) > 0) {
+                    const Zombie* below = &h->members[i - 1];
+                    if (!below->onGround) {
+                        z->pos.y = below->pos.y - HORDE_STACK_RISE;
+                        z->vel.y = below->vel.y;
+                        z->onGround = false;
+                    }
+                    z->jumpDelay = below->jumpDelay;
+                }
             }
         } else {
             z->alive = false;
@@ -63,12 +87,13 @@ bool horde_jump(Horde* h)
     if (horde_is_empty(h)) return false;
     if (!h->members[0].onGround) return false;   /* 帶頭的在空中 → 不能跳 */
 
-    /* 第 i 隻落後帶頭的 i*spacing 像素，
-     * 延遲 (i*spacing)/跑速 秒起跳 → 每隻都在同一個 x 位置起跳 */
+    /* 第 c 排落後帶頭的 c*spacing 像素，
+     * 延遲 (c*spacing)/跑速 秒起跳 → 每排都在同一個 x 位置起跳；
+     * 同一排上下兩隻延遲相同 → 一起跳，疊放不會散掉 */
     float spacing = horde_spacing(h);
     int visible = horde_visible_count(h);
     for (int i = 0; i < visible; i++) {
-        float delay = (float)i * spacing / HORDE_RUN_SPEED;
+        float delay = (float)horde_slot_column(i) * spacing / HORDE_RUN_SPEED;
         zombie_queue_jump(&h->members[i], delay);
     }
     return true;
@@ -100,7 +125,7 @@ void horde_update(Horde* h, float dt)
         Zombie* z = &h->members[i];
         z->pos.x = slot_x(h, i);
         z->slotIndex = i;
-        zombie_update(z, dt, h->groundY);
+        zombie_update(z, dt, slot_ground(h, i));
     }
 
     /* 4. 群體的 y／著地狀態跟著帶頭的那隻 */
@@ -174,10 +199,20 @@ int horde_visible_count(const Horde* h)
 
 float horde_spacing(const Horde* h)
 {
-    int visible = horde_visible_count(h);
-    if (visible <= 1) return HORDE_SPACING;
-    float fit = HORDE_MAX_LENGTH / (float)(visible - 1);
+    int cols = column_count(h);
+    if (cols <= 1) return HORDE_SPACING;
+    float fit = HORDE_MAX_LENGTH / (float)(cols - 1);
     return fit < HORDE_SPACING ? fit : HORDE_SPACING;
+}
+
+int horde_slot_column(int i)
+{
+    return i / HORDE_STACK_MAX;
+}
+
+int horde_slot_layer(int i)
+{
+    return i % HORDE_STACK_MAX;
 }
 
 bool horde_is_empty(const Horde* h)
