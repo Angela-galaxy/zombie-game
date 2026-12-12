@@ -13,3 +13,6 @@ zombie
 
 # Raylib 素材快取（若有）
 *.cache
+
+# 本機 agent 設定（不進版）
+opencode.jsonc
