@@ -24,9 +24,19 @@
 #include <math.h>
 #include <string.h>
 
+/* -DMEDIA_INTERNAL_TEST 時只連結 theme.c、score.c 和 Raylib。
+ * 在同一編譯單元檢查實際相機與音軌，不更動正式公開介面。 */
+#ifdef MEDIA_INTERNAL_TEST
+#include "src/media/renderer.c"
+#include "src/media/audio.c"
+#include "src/media/resource_manager.c"
+#endif
+
 #define W 800
 #define H 450
+#ifndef MEDIA_INTERNAL_TEST
 #define STREET 370
+#endif
 
 /* audio.c 內部新增的入口（共用標頭尚未更新，先在此 extern 宣告） */
 void audio_update(void);
@@ -75,9 +85,15 @@ static Game make_game(GameState state, ThemeType theme, int hordeCount, float fr
 /* 跑 n 幀，每幀推進 g.time 並繪製；回傳最後的 g.time */
 static float run_frames(Game *g, int n, float fps, float dt)
 {
+#ifdef MEDIA_INTERNAL_TEST
+    (void)fps;
+    SetTargetFPS(0);
+#else
     SetTargetFPS((int)fps);
+#endif
     for (int i = 0; i < n; ++i) {
         g->time += dt;
+        audio_update();
         renderer_begin_frame();
         renderer_render_game(g);
         renderer_end_frame();
@@ -96,8 +112,17 @@ static void test_camera_follow(void)
     g.horde.pos.x = 600.0f;
     run_frames(&g, 120, 60, 1.0f/60.0f);
     /* 收斂後 camX ≈ 600 - 280 = 320；領頭殭屍視窗 x ≈ 280 (35%) */
-    /* 無法直接讀 camX（static），改以繪製不崩潰＋時間單調當最低驗證 */
     check(g.time > 3.0f, "camera follow ran >3s without crash");
+#ifdef MEDIA_INTERNAL_TEST
+    check(fabsf(view_x(g.horde.pos.x)-280)<.1f, "camera converges to x=280");
+    float before=camX;
+    run_frames(&g,5,60,0);
+    check(camX==before,"frozen clock keeps camera fixed");
+    g.time=0;
+    run_frames(&g,1,60,0);
+    check(camX==0,"camera resets on time rewind");
+#endif
+
 }
 
 static void test_coordinate_conversion(void)
@@ -106,7 +131,10 @@ static void test_coordinate_conversion(void)
     Game g = make_game(GAME_STATE_PLAYING, THEME_CHRISTMAS, 8, 500.0f);
     run_frames(&g, 60, 60, 1.0f/60.0f);
     /* 物件世界 x 大於 camX 時應畫在視窗內；小於時被剔除。繪製不崩潰即通過。 */
-    check(true, "entities drawn with view_x conversion (no crash)");
+#ifdef MEDIA_INTERNAL_TEST
+    check(fabsf(view_x(g.entities.humans[0].pos.x)-view_x(g.horde.pos.x)-120)<.01f,
+          "human and horde keep world separation");
+#endif
 }
 
 static void test_pause_restart(void)
@@ -115,8 +143,8 @@ static void test_pause_restart(void)
     Game g = make_game(GAME_STATE_PLAYING, THEME_CHRISTMAS, 5, 400.0f);
     run_frames(&g, 60, 60, 1.0f/60.0f);
     float tBefore = g.time;
-    /* 暫停：state 非 PLAYING，time 凍結 */
-    g.state = GAME_STATE_MENU;
+    /* 保留 PLAYING，凍結遊戲時間 */
+    /* state 不變 */
     run_frames(&g, 30, 60, 0.0f);   /* dt=0 模擬暫停 */
     check(g.time == tBefore, "pause freezes time");
     /* 重新開始：time 倒退 → 攝影機歸零 */
@@ -134,7 +162,7 @@ static void test_variable_horde(void)
         Game g = make_game(GAME_STATE_PLAYING, THEME_CHRISTMAS, count, 400.0f);
         run_frames(&g, 20, 60, 1.0f/60.0f);
     }
-    check(true, "horde counts 1..30 rendered without crash");
+    check(IsWindowReady(), "horde samples rendered");
 }
 
 static void test_falling_humans(void)
@@ -144,7 +172,7 @@ static void test_falling_humans(void)
     /* 讓人類從高處掉落（y 遞減） */
     for (int i = 0; i < 3; ++i) g.entities.humans[i].pos.y = 50.0f + i*40;
     run_frames(&g, 60, 60, 1.0f/60.0f);
-    check(true, "humans at various heights rendered (no crash)");
+    check(IsWindowReady(), "humans at varying heights rendered");
 }
 
 static void test_jump(void)
@@ -154,7 +182,7 @@ static void test_jump(void)
     g.horde.onGround = false;        /* 跳躍中 */
     g.horde.pos.y = STREET - 120;    /* 空中 */
     run_frames(&g, 40, 60, 1.0f/60.0f);
-    check(true, "jumping horde (onGround=false) rendered");
+    check(IsWindowReady(), "airborne frame rendered");
 }
 
 static void test_background_seams(void)
@@ -163,7 +191,12 @@ static void test_background_seams(void)
     /* 長距離捲動驗證無縫：跑 600 幀讓 camX 很大 */
     Game g = make_game(GAME_STATE_PLAYING, THEME_CHRISTMAS, 5, 5000.0f);
     run_frames(&g, 600, 60, 1.0f/60.0f);
-    check(g.time > 9.0f, "long scroll (camX large) seamless, no crash");
+    check(g.time > 9.0f, "long scroll complete");
+#ifdef MEDIA_INTERNAL_TEST
+    check(scroll_offset(1439.99,1440)==1439 && scroll_offset(1440,1440)==0
+          && scroll_offset(720,720)==0 && scroll_offset(-1,720)==719,
+          "background and ground wrap");
+#endif
 }
 
 static void test_three_themes(void)
@@ -176,7 +209,7 @@ static void test_three_themes(void)
         audio_set_theme(themes[i]);
         audio_update();
     }
-    check(true, "all three themes rendered + audio switched");
+    check(IsAudioDeviceReady(), "device ready after switching");
 }
 
 static void test_audio_playback(void)
@@ -187,9 +220,20 @@ static void test_audio_playback(void)
     ThemeType themes[3] = {THEME_FINAL_EXAM, THEME_CHRISTMAS, THEME_CHINESE_NEW_YEAR};
     for (int t = 0; t < 3; ++t) {
         audio_set_theme(themes[t]);
-        for (int i = 0; i < 6; ++i) { audio_play(ids[i]); audio_update(); }
+#ifdef MEDIA_INTERNAL_TEST
+        check(music.path && ambience.path && IsMusicStreamPlaying(music.stream)
+            && IsMusicStreamPlaying(ambience.stream), "both theme streams running");
+#endif
+        for (int i = 0; i < 6; ++i) {
+            audio_play(ids[i]); audio_update();
+#ifdef MEDIA_INTERNAL_TEST
+            check(IsSoundValid(shared[i]) && IsSoundValid(themed[i]) &&
+                  IsSoundPlaying(themed[i]), files[i]);
+            for(int k=0;k<12;k++){ WaitTime(.01); audio_update(); }
+#endif
+        }
     }
-    check(true, "all SFX played across three themes (no crash)");
+    check(IsAudioDeviceReady(), "device ready after playback");
 }
 
 static void test_fps(void)
@@ -200,7 +244,7 @@ static void test_fps(void)
         Game g = make_game(GAME_STATE_PLAYING, THEME_CHRISTMAS, 5, 400.0f);
         run_frames(&g, 60, (int)fpsList[i], 1.0f/fpsList[i]);
     }
-    check(true, "rendered at 30/60/120 FPS");
+    check(IsWindowReady(), "30/60/120 time steps complete");
 }
 
 static void test_60s_movement(void)
@@ -210,26 +254,58 @@ static void test_60s_movement(void)
     /* 模擬 60 秒移動：frontX 持續增加，攝影機跟隨 */
     float fps = 60.0f;
     int frames = (int)(60.0f * fps);
+#ifdef MEDIA_INTERNAL_TEST
+    (void)fps;
+    SetTargetFPS(0);
+#else
     SetTargetFPS((int)fps);
+#endif
     for (int i = 0; i < frames; ++i) {
         g.time += 1.0f/fps;
         g.horde.pos.x += 80.0f * (1.0f/fps);   /* 每秒 80 世界單位 */
+        audio_update();
         renderer_begin_frame();
         renderer_render_game(&g);
         renderer_end_frame();
     }
     check(g.time >= 59.9f, "60s of horde movement + camera follow");
+#ifdef MEDIA_INTERNAL_TEST
+    float head=view_x(g.horde.pos.x);
+    check(head>=280 && head<300, "moving horde remains near camera anchor");
+#endif
 }
 
 int main(void)
 {
+    SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(W, H, "Media Module Test");
+    check(IsWindowReady(), "Raylib window");
     InitAudioDevice();
     SetTargetFPS(60);
 
     renderer_init(W, H);
     audio_init();
 
+    check(IsAudioDeviceReady(), "Raylib audio device");
+#ifdef MEDIA_INTERNAL_TEST
+    for(int t=0;t<3;t++){
+        Texture2D a=resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(t)));
+        Texture2D b=resource_load_texture(TextFormat("assets/%s/scroll/ground.png",theme_dir(t)));
+        check(a.id && a.width==1440 && a.height==370 && b.id && b.width==720 && b.height==80,
+              "production scroll textures");
+        size_t oldCount=count;
+        check(resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(t))).id==a.id
+               && count==oldCount,"texture reused");
+        Game g=make_game(GAME_STATE_MENU,t,4,200);
+        for(int j=GAME_STATE_MENU;j<=GAME_STATE_GAME_OVER;j++){
+            g.state=(GameState)j;
+            Game before;
+            memcpy(&before,&g,sizeof g);
+            run_frames(&g,1,60,0);
+            check(memcmp(&before,&g,sizeof g)==0,"render preserves Game");
+        }
+    }
+#endif
     test_camera_follow();
     test_coordinate_conversion();
     test_pause_restart();
@@ -246,6 +322,9 @@ int main(void)
     audio_close();
     CloseAudioDevice();
     resource_unload_all();
+#ifdef MEDIA_INTERNAL_TEST
+    check(!ready && !music.path && !ambience.path && !cache && !count,"audio and textures released");
+#endif
     CloseWindow();
 
     printf("\n=== %s (%d failure%s) ===\n",
