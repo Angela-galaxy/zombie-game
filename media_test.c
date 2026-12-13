@@ -276,6 +276,28 @@ static void test_60s_movement(void)
 }
 
 #ifdef MEDIA_INTERNAL_TEST
+static void test_theme_data(void)
+{
+    const char *names[] = {"聖誕節", "過年", "期末考"};
+    const char *dirs[] = {"christmas", "cny", "exam"};
+    check(!theme_get((ThemeType)-1) && !theme_get((ThemeType)NUM_THEMES),
+          "invalid themes return NULL");
+    for (int t=0; t<NUM_THEMES; ++t) {
+        const ThemeInfo *info = theme_get((ThemeType)t);
+        check(info && info->type==(ThemeType)t && info->name && !strcmp(info->name,names[t]) &&
+              !strcmp(theme_dir(t),dirs[t]), "theme identity and directory");
+        if (!info) continue;
+        const char *paths[] = {info->backgroundPath,info->zombiePath,info->humanPath,
+                               info->coinPath,info->bombPath,info->chestPath};
+        const char *suffix[] = {"bg.png","zombie/zombie_01.png","human/human_01.png",
+                                "coin/coin_01.png","bomb/bomb_01.png","animation/chest/open_00.png"};
+        for (int i=0;i<6;i++) {
+            check(paths[i] && !strcmp(paths[i],TextFormat("assets/%s/%s",dirs[t],suffix[i])) &&
+                  resource_load_texture(paths[i]).id, suffix[i]);
+        }
+    }
+}
+
 static Image capture_scene(RenderTexture2D target, const Game *g, bool paused)
 {
     BeginTextureMode(target);
@@ -376,6 +398,7 @@ int main(void)
 
     check(IsAudioDeviceReady(), "Raylib audio device");
 #ifdef MEDIA_INTERNAL_TEST
+    test_theme_data();
     test_pause_panels();
     for(int t=0;t<3;t++){
         Texture2D a=resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(t)));

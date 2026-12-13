@@ -8,6 +8,7 @@
 #ifdef AUDIO_TEST
 // 單獨編譯此檔，使用可重現的模擬音訊裝置，不依賴素材。
 #include <assert.h>
+#include "../theme.c"
 static bool device;
 static int loads, releases, updates, plays, lastClip;
 static float master, levels[64];
@@ -46,11 +47,8 @@ void audio_set_music_volume(float value);
 void audio_set_ambience_volume(float value);
 void audio_set_sfx_volume(float value);
 
-static const char *const folders[NUM_THEMES] = {
-    [THEME_CHRISTMAS] = "christmas",
-    [THEME_CHINESE_NEW_YEAR] = "cny",
-    [THEME_FINAL_EXAM] = "exam"
-};
+// 保留 Demo 使用的目錄快取，唯一的主題與資料夾對照由 theme.c 提供。
+static char folders[NUM_THEMES][32];
 
 static const char *const files[SFX_COUNT] = {
     [SFX_JUMP] = "jump.wav", [SFX_EAT] = "eat.wav",
@@ -191,7 +189,11 @@ void audio_init(void)
 
 void audio_set_theme(ThemeType theme)
 {
-    if (!active() || (unsigned)theme >= NUM_THEMES || !folders[theme]) return;
+    if (!active()) return;
+    const ThemeInfo *info = theme_get(theme);
+    if (!info || !info->backgroundPath) return;
+    if (!folders[theme][0] &&
+        sscanf(info->backgroundPath, "assets/%31[^/]", folders[theme]) != 1) return;
     char dir[64], path[128];
     snprintf(dir, sizeof dir, "assets/%s/audio", folders[theme]);
     if (currentTheme != (int)theme) {

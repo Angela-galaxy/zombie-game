@@ -1,6 +1,7 @@
 #include "media/renderer.h"
 #include "media/resource_manager.h"
 #include <math.h>
+#include <stdio.h>
 
 // 使用 main.c 的 800 x 450 設計尺寸，等比例縮放。
 enum { WIDTH = 800, HEIGHT = 450, STREET = 370 };
@@ -174,20 +175,25 @@ static void theme_menu(ThemeType current)
         bool selected = current == (ThemeType)i;
         DrawRectangle(x - 105, 179, 210, 144, selected ? lime : ink);
         DrawRectangleGradientV(x - 99, 185, 198, 91, palettes[i].sky, palettes[i].horizon);
-        if (!sprite(TextFormat("assets/%s/bg.png",theme_dir((ThemeType)i)),x-99,185,198,91))
+        const ThemeInfo *card = theme_get((ThemeType)i);
+        if (!card || !sprite(card->backgroundPath,x-99,185,198,91))
             theme_icon((ThemeType)i, x);
         centered(palettes[i].label, x, 290, 20, selected ? ink : WHITE);
     }
 }
 
-// 不改動物件資料。正式遊戲暫時用陣列位置分配外觀。
+// 從預設背景 assets/<主題>/bg.png 取得穩定的目錄字串，避免每幀解析路徑。
 static const char *theme_dir(ThemeType theme)
 {
-    switch (theme) {
-    case THEME_FINAL_EXAM: return "exam";
-    case THEME_CHINESE_NEW_YEAR: return "cny";
-    default: return "christmas";
+    static char dirs[NUM_THEMES][32];
+    if ((unsigned)theme >= NUM_THEMES) theme = THEME_CHRISTMAS;
+    if (!dirs[theme][0]) {
+        const ThemeInfo *info = theme_get(theme);
+        if (!info || !info->backgroundPath ||
+            sscanf(info->backgroundPath,"assets/%31[^/]",dirs[theme]) != 1)
+            return "christmas";
     }
+    return dirs[theme];
 }
 
 static int safe_variant(int id)
@@ -564,8 +570,7 @@ static void render_scene(const Game *g, bool paused)
         Texture2D scene = resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(theme)));
         if (scene.width == 1440) scene_decor(theme,camX,g->time);
     }
-    if (!scrolling && !sprite(art->backgroundPath,0,0,WIDTH,HEIGHT) &&
-        !sprite(TextFormat("assets/%s/bg.png",theme_dir(theme)),0,0,WIDTH,HEIGHT))
+    if (!scrolling && !sprite(art->backgroundPath,0,0,WIDTH,HEIGHT))
         skyline(palettes[theme]);
 
     if (paused) {
