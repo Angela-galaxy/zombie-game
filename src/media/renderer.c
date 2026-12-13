@@ -500,17 +500,66 @@ void renderer_begin_frame(void)
     BeginMode2D(camera);
 }
 
-void renderer_render_game(const Game *g)
+// 暫停只覆蓋最後的遊戲場景。輸入、遊戲時間及音訊由主迴圈控制。
+static void pause_panel(const Game *g, ThemeType theme)
+{
+    bool exam = theme == THEME_FINAL_EXAM;
+    bool snow = theme == THEME_CHRISTMAS;
+    Color paper = {255, 248, 225, 255};
+    Color face = exam ? paper : snow ? (Color){15, 65, 61, 255} : (Color){120, 19, 36, 255};
+    Color text = exam ? ink : WHITE;
+    Color edge = exam ? MAROON : gold;
+    DrawRectangle(0, 0, WIDTH, HEIGHT, Fade(ink, .65f));
+    DrawRectangle(187, 117, 440, 232, Fade(BLACK, .33f));
+    DrawRectangle(180, 109, 440, 232, face);
+    DrawRectangleLinesEx((Rectangle){186, 115, 428, 220}, 2, edge);
+    if (exam) {
+        DrawLine(219, 118, 219, 333, Fade(RED, .55f));
+        for (int y = 151; y < 330; y += 35)
+            DrawLine(189, y, 612, y, Fade(BLUE, .14f));
+        for (int y = 145; y <= 305; y += 40) DrawCircle(203, y, 4, ink);
+        DrawLineEx((Vector2){556,149}, (Vector2){564,157}, 4, MAROON);
+        DrawLineEx((Vector2){564,157}, (Vector2){581,134}, 4, MAROON);
+    } else if (snow) {
+        for (int x = 180; x < 620; x += 10) {
+            DrawRectangle(x, 109, 10, 7, (x/10)%2 ? RED : WHITE);
+            DrawCircle(x+5, 116, 5+(x/10)%3, WHITE);
+        }
+        for (int x = 226; x <= 574; x += 348) {
+            decor_star(x, 202, 14, WHITE);
+            DrawLine(x-10, 192, x+10, 212, SKYBLUE);
+            DrawLine(x-10, 212, x+10, 192, SKYBLUE);
+        }
+    } else {
+        for (int x = 225; x <= 575; x += 350) {
+            DrawLine(x, 117, x, 160, gold);
+            DrawEllipse(x, 180, 20, 24, RED);
+            DrawEllipseLines(x, 180, 9, 24, gold);
+            DrawRectangle(x-9, 155, 18, 5, gold);
+            DrawRectangle(x-9, 200, 18, 5, gold);
+            DrawRectangle(x-2, 205, 4, 16, gold);
+        }
+    }
+    centered(palettes[theme].label, 400, 141, 20, edge);
+    centered("PAUSED", 400, 177, 54, text);
+    DrawRectangle(256, 246, 288, 2, edge);
+    centered(TextFormat("LEVEL %02d     HORDE %d", g->currentLevel, g->horde.count),
+             400, 264, 18, text);
+    centered(TextFormat("COINS %d / %d", g->score.coins, g->score.targetScore),
+             400, 294, 18, text);
+}
+
+static void render_scene(const Game *g, bool paused)
 {
     if (!g) return;
     ThemeType theme = (unsigned)g->currentTheme < NUM_THEMES ? g->currentTheme : THEME_CHRISTMAS;
     const ThemeInfo *art = theme_get(theme);
     static const ThemeInfo blank = {0};
     if (!art) art = &blank;
-    update_camera(g);
+    if (!paused) update_camera(g);
     // 背景捲動距離直接等於攝影機位移，地面 1x、遠景 0.5x，確保與鏡頭同步。
     // g->time 由核心累加 dt，時間停止（暫停）時繪製相同一幀。
-    bool scrolling = g->state == GAME_STATE_PLAYING && scenery(theme, camX);
+    bool scrolling = (paused || g->state == GAME_STATE_PLAYING) && scenery(theme, camX);
     if (scrolling) {
         Texture2D scene = resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(theme)));
         if (scene.width == 1440) scene_decor(theme,camX,g->time);
@@ -519,6 +568,11 @@ void renderer_render_game(const Game *g)
         !sprite(TextFormat("assets/%s/bg.png",theme_dir(theme)),0,0,WIDTH,HEIGHT))
         skyline(palettes[theme]);
 
+    if (paused) {
+        playing(g, art, theme);
+        pause_panel(g, theme);
+        return;
+    }
     switch (g->state) {
     case GAME_STATE_MENU:
         menu(theme);
@@ -544,6 +598,12 @@ void renderer_render_game(const Game *g)
         break;
     }
     }
+}
+
+void renderer_render_game(const Game *g)
+{
+    // 現有 GameState 尚無暫停訊號。待組長確認後，在此傳入正式判斷式。
+    render_scene(g, false);
 }
 
 void renderer_end_frame(void)

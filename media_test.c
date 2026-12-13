@@ -275,6 +275,94 @@ static void test_60s_movement(void)
 #endif
 }
 
+#ifdef MEDIA_INTERNAL_TEST
+static Image capture_scene(RenderTexture2D target, const Game *g, bool paused)
+{
+    BeginTextureMode(target);
+    ClearBackground(BLACK);
+    if (paused) render_scene(g, true);
+    else renderer_render_game(g);
+    EndTextureMode();
+    Image image = LoadImageFromTexture(target.texture);
+    if (IsImageValid(image)) {
+        ImageFlipVertical(&image);
+        ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    }
+    return image;
+}
+
+// 直接向繪製層提供暫停訊號，不模擬一個不存在的 GameState。
+static void test_pause_panels(void)
+{
+    RenderTexture2D target = LoadRenderTexture(W,H);
+    check(IsRenderTextureValid(target), "pause render target");
+    if (!IsRenderTextureValid(target)) return;
+    const size_t bytes = W*H*4;
+    for (int t=0; t<NUM_THEMES; ++t) {
+        Game g = make_game(GAME_STATE_PLAYING,t,4,600);
+        g.time=1;
+        g.score.coins=17;
+        g.entities.bombCount=g.entities.chestCount=1;
+        g.entities.bombs[0].pos=(Vector2D){650,346};
+        g.entities.chests[0].pos=(Vector2D){700,346};
+#ifdef HORDE_MAX_VISIBLE
+        for (int j=0;j<g.horde.count;j++) {
+            g.horde.members[j].pos=(Vector2D){600-j*22,338};
+            g.horde.members[j].onGround=true;
+        }
+#endif
+        resource_unload_all();
+        renderer_init(W,H);
+        Image play = capture_scene(target,&g,false);
+        // 只讀已載入的快取，不因測試本身查圖而產生假陽性。
+        const char *parts[]={"scroll/scene.png","scroll/ground.png","animation/human/",
+                             "animation/zombie/","coin/","bomb/","animation/chest/"};
+        const char *dir=TextFormat("assets/%s/",theme_dir(t));
+        bool correct=true;
+        unsigned found=0;
+        for (size_t i=0;i<count;i++) {
+            if (!cache[i].texture.id || strncmp(cache[i].path,dir,strlen(dir))) {
+                correct=false;
+                continue;
+            }
+            const char *suffix=cache[i].path+strlen(dir);
+            for (size_t j=0;j<sizeof parts/sizeof parts[0];j++)
+                if (!strncmp(suffix,parts[j],strlen(parts[j]))) found|=1u<<j;
+        }
+        check(correct && found==((1u<<(sizeof parts/sizeof parts[0]))-1),
+              "scene, ground, actors and objects use the selected theme");
+        float cameraBefore = camX;
+        Game before;
+        memcpy(&before,&g,sizeof g);
+        Image first = capture_scene(target,&g,true);
+        Image second = capture_scene(target,&g,true);
+        check(cameraBefore>0 && camX==cameraBefore && !memcmp(&before,&g,sizeof g),
+              "pause keeps camera and Game unchanged");
+        Image resume = capture_scene(target,&g,false);
+        if (IsImageValid(play) && IsImageValid(first) && IsImageValid(second) && IsImageValid(resume)) {
+            check(memcmp(first.data,play.data,bytes)!=0 && !memcmp(first.data,second.data,bytes),
+                  "pause visible and stable");
+            check(!memcmp(resume.data,play.data,bytes),"resume restores gameplay pixels");
+#ifdef MEDIA_EXPORT_PAUSE
+            check(ExportImage(first,TextFormat("pause_%s.png",theme_dir(t))),"export pause");
+#endif
+        } else check(false,"pause pixel readback");
+        UnloadImage(play);
+        UnloadImage(first);
+        UnloadImage(second);
+        UnloadImage(resume);
+        audio_set_theme((ThemeType)t);
+        audio_update();
+        check(!strcmp(theme_dir(t),folders[t]) && music.path && ambience.path &&
+              !strcmp(music.path,TextFormat("assets/%s/audio/bgm.ogg",theme_dir(t))) &&
+              !strcmp(ambience.path,TextFormat("assets/%s/audio/ambience.ogg",theme_dir(t))),
+              "explicit audio switch matches visual theme paths");
+    }
+    UnloadRenderTexture(target);
+    renderer_init(W,H);
+}
+#endif
+
 int main(void)
 {
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
@@ -288,6 +376,7 @@ int main(void)
 
     check(IsAudioDeviceReady(), "Raylib audio device");
 #ifdef MEDIA_INTERNAL_TEST
+    test_pause_panels();
     for(int t=0;t<3;t++){
         Texture2D a=resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(t)));
         Texture2D b=resource_load_texture(TextFormat("assets/%s/scroll/ground.png",theme_dir(t)));
