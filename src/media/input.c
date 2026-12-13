@@ -14,9 +14,11 @@ void input_init(void)
 
 void input_update(InputState* in)
 {
+    if (!in) return;
+
     in->jumpPressed = IsKeyPressed(KEY_SPACE) ||
                       IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
     in->holdPressed = IsKeyDown(KEY_SPACE) ||
                       IsMouseButtonDown(MOUSE_BUTTON_LEFT);
-    in->quitPressed = WindowShouldClose();
+    in->quitPressed = IsKeyPressed(KEY_ESCAPE) || WindowShouldClose();
 }

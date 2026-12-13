@@ -14,3 +14,14 @@ void coin_update(Coin* c, float dt)
 {
     c->bobTimer += dt;   /* 上下漂浮動畫計時 */
 }
+
+int coin_check(Coin* c, const Horde* h)
+{
+    if (c->collected || horde_is_empty(h)) return 0;
+
+    Rect cr = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };
+    if (!physics_rect_overlap(cr, horde_get_rect(h))) return 0;
+
+    c->collected = true;     /* 自動撿起 */
+    return c->value;         /* 分數由呼叫端加進計分系統 */
+}
