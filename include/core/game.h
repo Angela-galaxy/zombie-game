@@ -31,6 +31,8 @@ typedef struct {
     Horde         horde;          /* 殭屍群★ */
     Score         score;          /* 計分 */
     EntityManager entities;       /* 場景物件 */
+
+    float         humanSpawnTimer;/* 距離下次生成墜落的人還剩幾秒（歸零就生成） */
 } Game;
 
 /* 初始化遊戲（進入主選單） */
