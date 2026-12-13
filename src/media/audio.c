@@ -1,32 +1,67 @@
-/* audio.c —— 音效與音樂實作
- *
- * 音效檔還沒確定前，函式先做成「安全空轉」（不會當機）。
- */
 #include "media/audio.h"
+#include <raylib.h>
+
+// 暫定素材位置，檔名確認後只需修改此表。
+static const char *const paths[SFX_COUNT] = {
+    [SFX_JUMP]  = "assets/audio/jump.wav",
+    [SFX_EAT]   = "assets/audio/eat.wav",
+    [SFX_COIN]  = "assets/audio/coin.wav",
+    [SFX_BOMB]  = "assets/audio/bomb.wav",
+    [SFX_CHEST] = "assets/audio/chest.wav",
+    [SFX_SKILL] = "assets/audio/skill.wav"
+};
+
+static Sound effects[SFX_COUNT];
+static Sound music;
+static bool ready;
+
+static Sound load_clip(const char *path)
+{
+    if (!path || !*path || !FileExists(path)) return (Sound){0};
+    return LoadSound(path);
+}
 
 void audio_init(void)
 {
-    /* TODO: InitAudioDevice() ＋ 載入音效檔 */
+    // main.c 負責開關音訊裝置。
+    if (ready || !IsAudioDeviceReady()) return;
+    for (int i = 0; i < SFX_COUNT; ++i) effects[i] = load_clip(paths[i]);
+    ready = true;
 }
 
 void audio_play(SoundId id)
 {
-    (void)id;
-    /* TODO: 播放對應音效（檔名未載入時安全空轉） */
+    if (!ready || (unsigned)id >= SFX_COUNT || !IsAudioDeviceReady()) return;
+    if (IsSoundValid(effects[id])) PlaySound(effects[id]);
 }
 
-void audio_play_music(const char* path)
+void audio_play_music(const char *path)
 {
-    (void)path;
-    /* TODO: 播放背景音樂 */
+    if (!ready || !IsAudioDeviceReady()) return;
+    // 主迴圈沒有串流更新介面，短背景曲一次載入，換曲失敗保留原曲。
+    Sound next = load_clip(path);
+    if (!IsSoundValid(next)) return;
+    audio_stop_music();
+    music = next;
+    PlaySound(music);
 }
 
 void audio_stop_music(void)
 {
-    /* TODO: 停止背景音樂 */
+    if (!IsSoundValid(music)) return;
+    if (IsAudioDeviceReady()) {
+        StopSound(music);
+        UnloadSound(music);
+    }
+    music = (Sound){0};
 }
 
 void audio_close(void)
 {
-    /* TODO: CloseAudioDevice() */
+    audio_stop_music();
+    for (int i = 0; i < SFX_COUNT; ++i) {
+        if (IsAudioDeviceReady() && IsSoundValid(effects[i])) UnloadSound(effects[i]);
+        effects[i] = (Sound){0};
+    }
+    ready = false;
 }
