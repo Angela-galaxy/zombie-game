@@ -16,8 +16,8 @@
 #include "vector2d.h"
 #include "core/physics.h"
 
-#define HUMAN_WIDTH          20.0f   /* 人的碰撞盒寬（像素） */
-#define HUMAN_HEIGHT         36.0f   /* 人的碰撞盒高（像素） */
+#define HUMAN_WIDTH          24.0f   /* 人的碰撞盒寬（像素；對齊 renderer 畫的 24x32） */
+#define HUMAN_HEIGHT         32.0f   /* 人的碰撞盒高（像素；對齊 renderer 畫的 24x32） */
 #define HUMAN_FALL_GRAVITY  300.0f   /* 墜落時的重力（比殭屍小 → 慢慢飄下來，玩家有時間跳） */
 #define HUMAN_FALL_MAX_SPEED 160.0f  /* 墜落最快速度（像素/秒） */
 

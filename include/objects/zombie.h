@@ -14,8 +14,8 @@
 #include "vector2d.h"
 #include "core/physics.h"
 
-#define ZOMBIE_WIDTH      24.0f   /* 單隻殭屍碰撞盒寬（像素） */
-#define ZOMBIE_HEIGHT     36.0f   /* 單隻殭屍碰撞盒高（像素） */
+#define ZOMBIE_WIDTH      24.0f   /* 單隻殭屍碰撞盒寬（像素；對齊 renderer 畫的 24x32） */
+#define ZOMBIE_HEIGHT     32.0f   /* 單隻殭屍碰撞盒高（像素；對齊 renderer 畫的 24x32） */
 #define ZOMBIE_JUMP_SPEED 620.0f  /* 起跳初速（像素/秒，往上） */
 
 typedef struct {
