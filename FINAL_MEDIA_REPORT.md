@@ -1,200 +1,77 @@
-# 正式 Media 模組交付報告
+﻿# 組員 C｜正式媒體交付
 
-本機分支 `feature/media`。起始 HEAD 與遠端皆為 `d8b59bf`。本次工作只推送
-`origin/feature/media`，沒有合併、強制推送、重設、變基或暫存其他分支。
-所有既有工作保留，未從頭重做。
+本報告取代 5fa80dc 的進度草稿。接手時 5 個提交仍在本機，先前草稿把部分展示功能誤列為已整合。本次以 Git 匯出副本和實際呼叫結果為準。
 
-本次提交（由舊到新）：
+## 分支與交付範圍
 
-| 提交 | 內容 |
+- 僅 feature/media，遠端起點 d8b59bf。沒有合併、變基、強制推送或變更組長及其他組員程式。沒有修改共用標頭、Makefile 或 Git 身分。
+- OpenCode CLI 和 PTY 仍在，檢查時未見其子程序進行編譯或 Git 工作。沒有強制結束程序。接手時已追蹤檔案的 diff、暫存區及衝突清單均空白。
+- 正式資源只讀 assets/。本機 media_demo/ 包含所有其他候選、比較檔、測試影片和驗證副本，未提交。OpenCode 設定、金鑰和編譯產物未加入交付。既有 source、preview PNG 分類保留，正式遊戲不讀取它們。
+
+|提交|內容|
 |---|---|
-| `6cb29c8` | 匯入三主題美術素材（417 PNG）；`.gitignore` 將 `zombie` 限縮為根目錄執行檔 |
-| `1fc9514` | 匯入共用與三主題音訊（24 WAV + 6 OGG）；五個 C 版音效設為正式預設 |
-| `abeb3b7` | Audio 模組：主題／共用音效庫、裝置生命週期、音量控制與擴充入口 |
-| `4e5385d` | Renderer：水平跟隨攝影機、統一世界→視窗座標換算、背景同步捲動 |
-| 本報告提交 | 報告與 Media 直接呼叫測試（`media_test.c`） |
+|6cb29c8|三主題 417 PNG，忽略規則只匹配根目錄 /zombie，15 靜態與 120 動畫殭屍 PNG 皆受追蹤|
+|1fc9514|30 個正式音檔，包含已定案的五個 C 版|
+|abeb3b7|Audio 音庫、音量、雙軌串流及釋放|
+|4e5385d|水平鏡頭及世界座標轉換|
+|5fa80dc|初版測試、歷次報告及交付草稿|
+|a523565|正式背景路徑、V4 動態裝飾、主題 UI、寶箱、隊列座標相容|
+|3d3cbbf|強化正式模組測試，涵蓋鏡頭、音軌和資源生命週期|
 
----
+## 正式模組與實際接線
 
-## 1. 摘要
-
-- **Renderer**：完成水平跟隨攝影機（領頭殭屍停在畫面約 35%、右側視野保留），
-  統一世界→設計視窗座標換算，背景／地面／粒子／攝影機同步，無縫背景與視差保留，
-  HUD 固定不隨鏡頭移動，支援暫停／重新開始／跳躍／任意殭屍數量。
-- **Audio**：確認無重複 `InitAudioDevice`／`CloseAudioDevice`；`main.c` 擁有裝置生命週期，
-  Audio 模組管理資源／播放／更新，並在裝置關閉前釋放資源。
-- **素材**：選定五個 C 版音效設為正式預設，三主題美術、無縫背景、動態裝飾、
-  5 角色變體＋對應殭屍、240 跑步幀、跳躍／落地／變形動畫、寶箱動畫、主題粒子、
-  三主題 BGM／環境音、6 主題事件音效＋共用備援、主題 UI／轉場全部匯入正式 `assets/`。
-- **授權**：完成外部音訊與 SAPI 語音重 distrib 授權審查；共用音訊確認乾淨可推送；
-  授權不明或含 SAPI 的檔案一律不推送。
-- **測試**：正式建置 green；直接呼叫正式 Media 模組的回歸測試 0 失敗（核心未接線，
-  故以測試程式直接呼叫正式模組，未以獨立 Demo 測試替代）。
-
----
-
-## 2. Renderer 水平跟隨攝影機
-
-設計採「Camera2D 固定」方案：`Camera2D` 只負責等比例縮放與置中（letterbox），
-本身不移動；新增 `camX`（設計視窗**左緣**對應的世界 x 座標），平滑跟隨
-`horde_front(g) - WIDTH*0.35`（下限 0）。所有世界物件改以 `view_x(wx) = wx - camX`
-繪製，因此 HUD 用設計座標繪製時自然固定。
-
-- `CAM_ANCHOR 0.35f`：領頭殭屍停在畫面寬度 35% 處，右側保留視野。
-- `CAM_SMOOTH 6.0f`：每秒跟隨平滑係數；`dt` 上限 0.1 秒，避免暫停／LAG 後大跳。
-- `horde_front()`：核心尚未接移動邏輯時 `pos` 停在 `(0,0)`，沿用既有 initial/front 判斷
-  給定出生點 160，攝影機因此仍有跟隨目標；否則回傳 `pos.x`。
-- `update_camera()`：依 `g->time` 增量更新。暫停時 `time` 凍結 → `dt=0` → 鏡頭凍結；
-  重新開始時 `time` 倒退 → `camX` 歸零。支援跳躍（只跟 x）與任意殭屍數量。
-- **背景同步**：背景捲動距離直接等於 `camX`，地面 1×、遠景 0.5×，確保與鏡頭同步。
-  `scroll_offset()` 用 `fmod` 且每層只取整一次，相鄰區塊共用邊界 → 無縫；視差保留。
-- **統一換算**：人類、金幣、炸彈、寶箱、拾取物、殭屍隊列全部經 `view_x()`，無一例外。
-- **未改動**：角色物理、hitbox、其他組員邏輯、共用標頭。
-
----
-
-## 3. Audio 模組
-
-- **生命週期**：`main.c` 第 22 行 `audio_init()`、第 45 行 `audio_close()`，之後才
-  `CloseAudioDevice()`。全專案無重複 `InitAudioDevice`／`CloseAudioDevice`。
-  `audio_init()` 只檢查 `IsAudioDeviceReady()`（不自行開裝置）；`audio_close()`
-  先釋放所有 music／ambience 軌與兩組音效，再重置狀態。
-- **擴充入口**（於 `src/media/audio.c` 第 42–47 行以非 `static` 定義，**共用標頭
-  `include/media/audio.h` 尚未宣告**）：`audio_update`、`audio_set_theme`、
-  `audio_set_master_volume`、`audio_set_music_volume`、`audio_set_ambience_volume`、
-  `audio_set_sfx_volume`。
-- **路徑**：共用音效庫 `assets/audio/{jump,eat,coin,bomb,chest,skill}.wav`；
-  主題音效庫 `assets/{theme}/audio/{同上 6 檔} + bgm.ogg + ambience.ogg`。
-  播放時 `themed[id]` 有效則用主題版，否則退回 `shared[id]`；`load_effects` 跳過缺檔。
-- **SoundId 順序**：`SFX_JUMP=0, EAT, COIN, BOMB, CHEST, SKILL`（`SFX_COUNT=6`）。
-- **音量**：master 預設 1.0、music 0.4、ambience 0.2、sfx 0.8；皆經 `volume_limit()`
-  限縮到 `[0,1]` 並濾掉 NaN。
-
----
-
-## 4. 素材匯入（正式 `assets/`，共 447 檔）
-
-417 PNG ＋ 24 WAV ＋ 6 OGG。三主題各 147 檔，共用音效 6 檔。
-
-- **五個 C 版音效設為正式預設**（已雜湊驗證與 `media_demo/v4/*_C.wav` 來源完全一致）：
-  - `exam_eat_C.wav` → `assets/exam/audio/eat.wav`
-  - `exam_skill_C.wav` → `assets/exam/audio/skill.wav`
-  - `christmas_eat_C.wav` → `assets/christmas/audio/eat.wav`
-  - `christmas_skill_C.wav` → `assets/christmas/audio/skill.wav`
-  - `cny_eat_C.wav` → `assets/cny/audio/eat.wav`
-- **共用音效庫**：來自 V3，已雜湊驗證 6/6 一致。
-- **主題音效庫**：來自 V3.1（每主題 6 事件音效 ＋ `bgm.ogg` ＋ `ambience.ogg`）。
-- **美術**：5 角色變體＋對應殭屍（`variantId` 1–5 映射保留）、240 跑步幀
-  （30 組 × 8 幀）、跳躍／落地／變形動畫、寶箱動畫（`open_00～03`）、主題粒子、
-  三主題 BGM／環境音、主題 UI／轉場。
-- **未自動加入**：V4 未接受的 B/C 變體（bomb／chest／coin／jump）**不**進正式隨機播放清單。
-- **Demo 版本保留**：缺乏共用介面的功能，其 Demo 版本保留在 `media_demo/`（本機，未提交）。
-- **原始素材完整性**：`media_demo/` 保存全部原始檔與 V2/V3/V3.1/V4 候選，
-  `media_demo/original.sha256` 記錄原始雜湊；本次僅「複製」來源，未修改任何原始檔。
-
----
-
-## 5. 授權審查
-
-- **共用音訊確認乾淨、可推送**：6 個共用音效在 V2（候選）／V3／V3.1 位元組一致，
-  為 V2 原創合成（「C 本機波形、包絡、噪音、泛音、延遲及節奏編排合成」，無 SAPI）。
-- **SAPI 語音僅限於三個檔案**，且都已處理：
-  - `exam/eat.wav`（蛤）、`cny/eat.wav`（哎唷）→ 已被乾淨的 C 版覆蓋。
-  - V3 `christmas/bomb.wav`（Ho）→ V3.1 已改為 Bollenator CC0 真實錄音。
-- **一律不推送**：V4 ABCD 比較檔與 mix／layer 檔（含 SAPI 原版）、V3.1 `exam/eat.wav`
-  與 `cny/eat.wav` 原版（SAPI）、任何授權不明檔案。
-- **已推送的 447 檔全部授權乾淨**：VSCO 2 CE 取樣 CC0、Bollenator 笑聲 CC0、原創合成。
-- 未提交 `opencode.jsonc`、API 金鑰或 AGILAB 連線設定；未改動 OpenCode 全域設定。
-
----
-
-## 6. 測試結果（皆為本次實際執行，未捏造）
-
-| 項目 | 結果 |
-|---|---|
-| 正式建置 `make -B -s` | exit 0，產生 `zombie.exe`（84264 bytes） |
-| `audio_test.exe`（模擬裝置、可重現） | `Audio tests passed` |
-| `media_test.exe`（直接呼叫正式 Media 模組） | `ALL MEDIA TESTS PASSED (0 failures)`，exit 0 |
-
-`media_test.exe` 覆蓋：水平跟隨攝影機、世界→視窗座標換算、暫停／重新開始、
-任意殭屍數量（1–30）、掉落人類、跳躍、背景無縫捲動、三主題切換、
-音訊播放（6 音效 × 3 主題，含五個 C 版）、30／60／120 FPS、殭屍移動 ≥ 60 秒。
-
-> **注意**：正式核心（`game.c`）尚未接移動／碰撞／生成邏輯，`horde.pos` 停在 `(0,0)`，
-> 正式迴圈也未呼叫任何音訊函式。因此以 `media_test.c` 直接構造 `Game` 狀態並呼叫
-> 正式 renderer／audio 公開函式，**未以獨立 Demo 測試替代正式模組測試**。
-
----
-
-## 7. 需要組長協助事項
-
-### 7.1 與 `origin/feature/audio-ext` 的差異（未合併）
-
-`feature/audio-ext` 新增 `include/media/audio_ext.h`、`src/media/audio_ext.c`，
-並在 `src/main.c` 加 4 行。介面：`audio_ext_init()`、`audio_ext_update()`、
-`audio_ext_play_theme_bgm(ThemeType)`、`audio_ext_stop_bgm()`、`audio_ext_play_event(int)`、
-`audio_ext_close()`。
-
-| 差異點 | 本模組（`audio.c`） | `audio-ext` |
+|項目|已完成|仍需整合|
 |---|---|---|
-| BGM／環境音載入 | `Music`（串流、可循環） | `Sound` |
-| BGM／環境音路徑 | `assets/{theme}/audio/bgm.ogg`、`ambience.ogg` | `assets/audio/bgm_{theme}.wav`、`amb_{theme}.wav` |
-| 事件音效 | 直接 `audio_play(SoundId)` | 轉發到 `audio_play` |
-| 音量控制 | 有 master／music／ambience／sfx Separate 控制 | 無 |
+|Renderer|800×450，Y=370。鏡頭以領頭位置減 280 為目標，向右平滑跟隨，時間凍結時停止。地面 1 倍、遠景 0.5 倍。HUD 固定。主題預覽、主選單角色、結算面板、動態裝飾、跑步及四幀寶箱繪製|組長版本提供 HORDE_MAX_VISIBLE 時使用 members 的逐隻位置與著地狀態。舊分支用群體位置。外觀暫依陣列順序分配，穩定配對需共同識別碼。開箱依賴 opened 和 openTimer|
+|Audio|主題 BGM 和環境音獨立循環，切換時釋放舊資源。主題音效缺少時退回共用版本。總音量、音樂、環境、事件分開。正式音庫直接使用 C 版檔名，不隨機選其他版本|本分支 main.c 只有初始化和關閉。尚未呼叫主題選擇、每幀更新與事件，直接啟動本分支不會自動播放主題音訊|
+|Input、Resource Manager|保留空白鍵與左鍵的剛按下／持續按住、離開輸入，以及紋理快取、缺圖記錄與釋放。無須更改|組長 main.c 繼續管理左右選擇、確認及狀態轉換|
+|V4 展示|本機保留各候選及比較操作|獨立粒子系統、變身時序、表情、受傷閃白、動態音樂、暫停 UI、轉場及試聽混音限制仍在 Demo，未設定正式遊戲事件規則|
 
-**需組長確認**：SoundId 對應、候選路徑、mono WAV vs stereo OGG、音量／通道歸屬、
-BGM 用 `Sound` 還是 `Music` 串流。
+本分支 src/core/game.c 的輸入處理仍是空殼。組長選單與本次 Renderer 已在 origin/main 的 2a7cc26 唯讀快照上聯合編譯、執行驗證，未合併到本分支。碰撞處理由組長與組員 B 協調。
 
-### 7.2 接線缺口（本模組無法自行修改 `main.c`／`game.c`）
+## 素材清單及授權
 
-- 正式迴圈**從未被呼叫**：`audio_update()`、`audio_set_theme()`、`audio_play()`。
-  目前只有 Demo 與測試程式會呼叫。需組長在 `main.c`／`game.c` 接線。
-- `game.c` 待辦：第 42 行「移動、碰撞（吃人＋1／被炸－1）、生成物件、計分」、
-  第 50 行「跳躍；龍滑翔／氣球下降／海嘯維持浪高用 hold」。
-- 需組長提供唯讀資料：主題、事件位置、角色配對、動畫狀態、命中時機、暫停時鐘、
-  遊戲速度、殭屍數量、危險程度。
+Git 匯出共 453 個素材，30,647,572 bytes，最大 atlas.png 1,482,393 bytes。三主題資料夾均為 assets/{christmas,cny,exam}/，另有 assets/audio/。
 
-### 7.3 其他
+|種類|數量|內容|
+|---|---:|---|
+|PNG|423|每主題 human、zombie、coin、bomb 各 5，bg 1、background 1、ground 3、scroll 2、跑步 80、寶箱 4、source 24、preview 6。每主題 141 張，其中 30 張為製作及展示用|
+|WAV|24|每主題與共用庫各有 jump、eat、coin、bomb、chest、skill。44.1 kHz、16-bit、單聲道 PCM|
+|OGG|6|各主題 audio/bgm.ogg、audio/ambience.ogg，44.1 kHz 雙聲道|
 
-- 共用標頭 `include/media/audio.h` 尚未宣告 `audio_update`／`audio_set_theme`／音量控制；
-  需組長決定是否納入共用標頭（本模組未自行修改共用標頭）。
-- Renderer 背景捲動優先讀 `media_demo/v3/.../scroll/`，缺檔時退回 `assets/{theme}/`；
-  新克隆無 `media_demo/` 時會自動使用正式 `assets/` 路徑（已驗證）。
+[期末 Eat](assets/exam/audio/eat.wav)、[期末 Skill](assets/exam/audio/skill.wav)、[聖誕 Eat](assets/christmas/audio/eat.wav)、[聖誕 Skill](assets/christmas/audio/skill.wav)、[過年 Eat](assets/cny/audio/eat.wav) 均與 V4 C 版 SHA-256 相同。其餘 25 檔核對 V3.1，共用六檔另比對最早合成版。未重新製作既定音效。
 
----
+- 美術由專案提供的三張設計圖衍生，提供者已確認三主題圖均可隨專案再散布。製作流程包含裁切、透明化、動畫、場景接合與本機繪製。此確認不代表對外授予他人獨立素材庫使用權。
+- Versilian Studios 及貢獻者的 [VSCO 2 CE](https://versilian-studios.com/vsco-community/) 與 Bollenator 的 [SantaClaus_HoHoHo.wav](https://freesound.org/people/Bollenator/sounds/325180/) 來源均標示 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。使用自編曲、程式合成與取樣混音，未散布原音源庫。詳見 [V3 來源紀錄](QUALITY_REPORT_V3.md)。
+- Microsoft SAPI 語音再散布權未確認。舊期末與過年 Eat、舊聖誕 Bomb 已由 C 版或 CC0 真人版本取代。含舊語音的比較檔也未推送。歷史報告中的 media_demo 連結僅在原工作區可用。
 
-## 8. Git 提交與推送紀錄
+## 驗證紀錄
 
-- 只推送 `origin/feature/media`。推送前 `git fetch` 確認遠端未移動（HEAD 與遠端同為
-  `d8b59bf` 起算），無衝突。
-- 禁止事項皆遵守：未推送 main、未強制推送、未合併其他分支、未重設／變基／暫存、
-  未修改其他組員程式碼或共用標頭、未覆蓋／刪除既有工作、未提交金鑰或私有設定。
-- **排除不提交**：15 個 GIF、比較音訊（v4 ABCD／mix／layer、v31 `*_AB`、`candidate/`）、
-  EXE／暫存檔、`media_demo/`（僅本機保留）、`opencode.jsonc`（已 gitignore）。
-- **建 produce 物不提交**：`media_test.exe`、`audio_test.exe`、`zombie.exe`。
+在 MSYS2 UCRT64 專案根目錄執行。舊版分離編譯測試亦可編譯，以下模式額外檢查模組內部狀態。
 
----
+```sh
+make -B COPYDLL=true
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude -DAUDIO_TEST src/media/audio.c -o audio_test.exe
+./audio_test.exe
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude -DMEDIA_INTERNAL_TEST media_test.c src/theme.c src/core/score.c -o media_test.exe -lraylib -lopengl32 -lgdi32 -lwinmm
+./media_test.exe
+```
 
-## 9. 給其他組員的注意事項
+- 正式 Makefile 全量編譯、V4 Studio 編譯及無 Demo 的 git archive 副本全量編譯通過。Audio 模擬裝置輸出 `Audio tests passed`。Raylib 隱藏視窗直接測試 62 項檢查，工作區與匯出副本皆輸出 `ALL MEDIA TESTS PASSED (0 failures)`。
+- 檢查三主題 18 個事件的播放狀態、雙串流、共用備援有效性、快取重用、重啟與凍結、滾動邊界、鏡頭收斂及移動偏差、繪製不改 Game、資源釋放。30/60/120 為時間步，60 秒為模擬移動，沒有量測硬體持續幀率。測試不代替完整關卡、真人聽感或逐幀像素判定。
+- 另以組長原 handle_menu_state 和模擬按鍵測試主選單、左右切換、開始、過關及結束返回。輸出 `Leader menu transitions and read-only rendering OK`。已擷取五個畫面並抽查。這項額外測試在本機相容副本進行。
+- 匯出副本 453 個素材與工作區逐檔 SHA-256 相符。既有 V4 開工前 543 筆雜湊全部通過。Git diff --check 通過。
 
-- `media_demo/` 僅本機保留（原始檔＋候選），未提交；新克隆不會有它，Renderer 會自動
-  退回 `assets/` 路徑。
-- 重跑 Media 直接呼叫測試：
+## 組長接線事項
 
-  ```sh
-  gcc -std=c11 -Wall -Wextra -Iinclude media_test.c src/media/renderer.c \
-      src/media/audio.c src/media/resource_manager.c src/theme.c src/core/score.c \
-      -o media_test.exe -lraylib -lopengl32 -lgdi32 -lwinmm -lm
-  ./media_test.exe
-  ```
+1. 保留 main.c 的 handle_menu_state、輸入處理和 renderer_render_game 呼叫。不要由 Renderer 處理按鍵或碰撞。請與 B 確認 game.c 事件時機、openTimer 及角色外觀 ID。
+2. 現有 audio_ext_update 使用 assets/audio/bgm_*.wav、amb_*.wav，與正式 OGG 路徑不同。建議組長讓 audio_ext 轉接本模組，選定主題時呼叫 audio_set_theme，逐幀呼叫 audio_update，確認事件後只呼叫一次 audio_play。避免兩套播放器同時播。擴充宣告和共用標頭由組長確認。
+3. 保留主程式唯一的 InitAudioDevice、CloseAudioDevice，先釋放音訊和圖像再關閉裝置及視窗。未合併 feature/audio-ext。
 
-  （`score.c` 為連結所需：`renderer.c` 使用 `score_is_high_diff`。）
-- 重跑 Audio 單元測試（模擬裝置、不需音訊設備）：
+## 給組長的訊息
 
-  ```sh
-  gcc -std=c11 -Wall -Wextra -DAUDIO_TEST -Iinclude src/media/audio.c src/theme.c -o audio_test.exe
-  ./audio_test.exe
-  ```
+> 組員 C 的正式素材、五個定案 C 版音效、鏡頭和選單繪製已備妥。已用你的 main.c 快照驗證左右選主題、開始、過關和返回選單，控制流程原封保留。請整合時保留你的 main.c，和 B 處理 game.c 碰撞。音樂與環境音使用各主題 audio 資料夾的 OGG，請把 audio_ext 接到 audio_set_theme、audio_update 及 audio_play，避免兩套音訊重播。測試與素材明細見 FINAL_MEDIA_REPORT.md。
 
-- 換素材後須重新啟動或釋放 Resource Manager 快取。
-- 未更動物理、hitbox、分數、技能、關卡流程（屬其他組員）。
+## 推送回執
+
+正式程式與素材共七個提交，普通推送成功。Git 回傳 `d8b59bf..3d3cbbf feature/media -> feature/media`。以 git ls-remote 核對，遠端 refs/heads/feature/media 與本機同為 `3d3cbbfc489f8e52f0ed6fca9ebc7a1d0eedf73e`。本報告另以文件提交接在其後，文件提交編號可用 `git log -1 --format=%H -- FINAL_MEDIA_REPORT.md` 核對。
