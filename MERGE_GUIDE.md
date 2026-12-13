@@ -1,6 +1,30 @@
 # 組長合併指南
 
-## 本輪補充：以 9e4ba0b 為比較基準，採用 2f780b7 的暫停繪製
+## 最新整合基準：三主題資料（5eeee9b）
+
+組員 C 兼任風格負責人，已完成 src/theme.c。合併時保留 feature/media 的 src/theme.c、src/media/renderer.c、src/media/audio.c 和 media_test.c，搭配組長現有 include/theme.h、主程式與核心。不要再用 origin/main 2a7cc26 的空白 theme.c 覆蓋。本次未修改共用介面。舊版本的比較僅供追溯。
+
+1. 先驗證 theme_get(THEME_CHRISTMAS)、theme_get(THEME_CHINESE_NEW_YEAR)、theme_get(THEME_FINAL_EXAM) 及下方表格。回傳值為靜態唯讀資料，不需要 free。無效主題回傳 NULL。現有路徑規約為 assets/<資料夾>/bg.png，資料夾名稱不超過 31 位元組。更換根路徑格式時須同步檢查 Renderer 與 Audio 的解析。
+2. 組長依第 3 節在音訊共用標頭核准宣告，將 audio_ext 的主題及更新函式轉接至 audio_set_theme、audio_update。舊版 audio_ext 載入的是另一套 WAV，請勿同時啟動兩套播放器。主題資料查詢與 Renderer 不負責送音訊事件。
+3. 以下為**組長轉接完成後**的主迴圈插入點，尚未寫入正式 main.c。初始化及變更時才選音庫，事件要在主題設定完成後送出。若核心在更新內直接更換主題，應在該處先通知音訊，再觸發該主題的事件。
+
+```c
+// game_init(&game) 後，迴圈外
+ThemeType appliedTheme = game.currentTheme;
+audio_ext_play_theme_bgm(appliedTheme);
+
+// 每幀 handle_menu_state 後，遊戲事件之前
+if (game.currentTheme != appliedTheme) {
+    appliedTheme = game.currentTheme;
+    audio_ext_play_theme_bgm(appliedTheme);
+}
+// 保留每幀原有的一次 audio_ext_update()，不要重複加入。
+```
+
+4. 若後續確認導入進階粒子，請由核心提供一次性事件類型、世界座標、角色識別與觸發時間。動態音樂需先約定速度、危險、技能和結束狀態的通知來源，以及分軌是否定稿。這些尚未成為正式 API，請勿在 Renderer 以差分猜測傷害或得分。
+
+
+## 暫停補充：以 9e4ba0b 為比較基準，採用 2f780b7 的暫停繪製
 
 已 fetch 核對 main 與 feature/human-spawn 均在 2a7cc26，feature/audio-ext 仍為 ebc842a。前次基準之後媒體分支新增文件及本輪暫停繪製、媒體測試。請合併包含 2f780b7 的最新 feature/media。以下舊基準僅記錄前次比較，不要退回舊提交。
 
@@ -19,7 +43,7 @@ render_scene(g, g != NULL && g->state == GAME_STATE_PAUSED);
 
 ### 主題資料與聲畫對應
 
-- 風格負責人填 src/theme.c 的原有 theme_get，組長維護 include/theme.h。當前兩邊均回傳 NULL。保留無效值回傳 NULL 的契約，以既有 ThemeType 為唯一索引，不另建管理器。
+- 組員 C 已填 src/theme.c 的原有 theme_get，組長維護 include/theme.h。保留無效值回傳 NULL 的契約，以既有 ThemeType 為唯一索引，不另建管理器。
 - THEME_CHRISTMAS、THEME_CHINESE_NEW_YEAR、THEME_FINAL_EXAM 依序對應 christmas、cny、exam。下表路徑以 assets/主題資料夾/ 為根，預設圖選 01。保留 Renderer 的動畫及多外觀查找。
 
 |ThemeInfo 欄位或使用者|相對路徑|
@@ -32,20 +56,20 @@ render_scene(g, g != NULL && g->state == GAME_STATE_PAUSED);
 |Audio 雙軌|audio/bgm.ogg、audio/ambience.ogg|
 |Audio 事件|audio/ 下的 jump、eat、coin、bomb、chest、skill 各自加 .wav|
 
-現有 ThemeInfo 沒有音樂、環境或分層背景欄位。不要把 OGG 路徑塞進圖片欄位。先沿用既有目錄，若要集中路徑再由組長確認介面。補 theme.c 本身不會啟動音樂。
+現有 ThemeInfo 沒有音樂、環境或分層背景欄位。不要把 OGG 路徑塞進圖片欄位。先沿用既有目錄，由預設背景目錄取得其餘資源。補 theme.c 本身不會啟動音樂。
 
 **切換順序**：組長在 game_init 後套用初始主題；每幀處理選單、關卡與隨機選擇後，若 currentTheme 改變，在新主題事件播放前把相同值交給第 3 節的音訊轉接。若主題選單要即時試聽，左右切換當幀也要套用。UI 與 Renderer 只讀同一個 Game。每幀更新串流一次，勿從繪圖函式觸發聲音。以三主題輪換再返回第一個主題，逐一驗證角色、地面、背景、UI、兩條聲軌及事件音效。
 
 ### 新增測試
 
-第 5 節的 MEDIA_INTERNAL_TEST 在本版增加到 78 項。若需核對面板，可另執行以下命令，從根目錄讀取正式素材。輸出的 PNG 是本機測試產物，勿提交。
+第 5 節的 MEDIA_INTERNAL_TEST 在 5eeee9b 為 100 項。若需核對面板，可另執行以下命令，從根目錄讀取正式素材。輸出的 PNG 是本機測試產物，勿提交。
 
 ```sh
 gcc -std=c11 -Wall -Wextra -Werror -Iinclude -DMEDIA_INTERNAL_TEST -DMEDIA_EXPORT_PAUSE media_test.c src/theme.c src/core/score.c -o pause_test.exe -lraylib -lopengl32 -lgdi32 -lwinmm
 ./pause_test.exe
 ```
 
-共 81 項檢查，輸出 pause_exam.png、pause_christmas.png、pause_cny.png。這條測試直接向 render_scene 傳入 true，不提供正式暫停控制。
+共 103 項檢查，輸出 pause_exam.png、pause_christmas.png、pause_cny.png。這條測試直接向 render_scene 傳入 true，不提供正式暫停控制。
 
 前次只驗證，未執行分支合併。以下操作由組長在獨立整合分支進行。核對基準為 origin/main 的 2a7cc26、origin/feature/audio-ext 的 ebc842a，以及 feature/media 的 c8a9d24。文件之後若有程式異動，先重新核對。
 

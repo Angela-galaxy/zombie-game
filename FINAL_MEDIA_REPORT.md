@@ -1,13 +1,39 @@
 # 組員 C｜正式媒體交付
 
-## 本輪複驗與暫停畫面（2f780b7）
+## 最新交付：正式主題資料與聲畫驗證（5eeee9b）
+
+分工已確認：組員 C 同時負責三主題美術、音效風格和 src/theme.c。include/theme.h 由組長維護。本次沿用 ThemeType、ThemeInfo 及 theme_get()，沒有變更共用標頭、主迴圈、遊戲規則或 453 個既有素材。以下結論取代舊紀錄中「theme_get 仍為空」的描述。
+
+|ThemeType|名稱|根目錄|
+|---|---|---|
+|THEME_CHRISTMAS|聖誕節|assets/christmas/|
+|THEME_CHINESE_NEW_YEAR|過年|assets/cny/|
+|THEME_FINAL_EXAM|期末考|assets/exam/|
+
+- theme_get() 對有效值回傳唯讀資料，包含中文名、背景、預設人類、殭屍、金幣、炸彈和寶箱。負數及越界值回傳 NULL。選單縮圖直接使用 backgroundPath。
+- Renderer 及 Audio 沿用同一資料表，從 backgroundPath 取得主題目錄後快取。畫面據此查找變體、動畫、場景、地面，UI 依同一 ThemeType 選色並保留原英文標籤。音訊據此載入 bgm.ogg、ambience.ogg 和六個事件 WAV，保留共用備援及定案 C 版。
+- **模組對應已完成，正式主迴圈自動同步仍需組長接線。** theme_get 是唯讀查詢，選單同時查三張卡片不會觸發播放。測試程式在選定後顯式呼叫 audio_set_theme 和每幀 audio_update。正式 main 尚未提供這些呼叫，不能把測試結果當作遊戲已自動換曲。詳見 [組長接線指南](MERGE_GUIDE.md)。
+
+### 實測（以 fc7c74a 為起點，組長快照 2a7cc26）
+
+- Makefile 全量編譯、組長正式主程式與本版 theme.c 及媒體實作連結、V4 Studio 編譯均通過。模擬音訊測試輸出 Audio tests passed。
+- 正式標頭與組長標頭各 100 項，兩次均輸出 ALL MEDIA TESTS PASSED (0 failures)。含無效主題、三個名稱與目錄、18 張預設圖載入、角色與場景快取、雙串流及事件播放。啟用暫停畫面輸出時另跑 103 項，全數通過。
+- 本機額外用組長原 handle_menu_state 與模擬方向鍵切換聖誕節 → 過年 → 期末考 → 聖誕節。每輪用同一個 currentTheme 繪製及選音庫，經 audio_ext_play_event 播放六種事件，檢查 BGM 與環境音均處於播放中。24 次播放包含 18 種不同的主題事件。已檢視三主題遊戲截圖。測試程式及截圖留在本機，不依賴 Demo 主迴圈。
+
+### V4 進階功能評估
+
+- 粒子圖形可以在 Renderer 繪製，但 Demo 依賴按鍵、固定座標和預排時間。正式資料沒有完整的一次性事件、發生位置與角色識別資訊；僅看人數或陣列索引會誤判同幀增減、回收或重排。未把推測事件當成正式觸發，進階事件粒子保留在 Demo。
+- 動態音樂依賴 Demo 私有狀態、節拍計時與本機 layer 音檔。正式 Audio 拿不到遊戲速度、危險狀態及技能時機，這些額外分軌也未納入正式音庫。保留既有 BGM，不自訂遊戲狀態或導入候選分軌。
+
+
+## 歷史複驗與暫停畫面（2f780b7）
 
 已執行 git fetch origin 並列出遠端所有分支。核對時 origin/main 與 origin/feature/human-spawn 同為 2a7cc26，origin/feature/audio-ext 為 ebc842a，origin/feature/media 為 9e4ba0b。共同基底為 d8b59bf，main 與 9e4ba0b 分別有 11 與 10 個獨有提交。沒有遠端 feature/theme。以下是本輪結果，後面的舊紀錄保留原測試數。
 
 **三項疑問的結論**
 
 1. 暫停缺口在兩邊都存在。兩邊的 GameState 都只有選單、主題選擇、遊戲中、過關、結束，沒有暫停。9e4ba0b 也沒有暫停畫面。本次在正式 Renderer 補上考卷、積雪及燈籠面板，顯示當前關卡、殭屍數、金幣與目標。內部 render_scene 接受暫停訊號，暫停時不更新相機。現有 renderer_render_game 仍傳 false，**正式遊戲尚不能按鍵暫停**。組長須先提供狀態與控制。沒有自行指定按鍵或暫停音訊。
-2. 兩邊 src/theme.c、include/theme.h 相同，theme_get() 仍回傳 NULL。README 與標頭指定風格負責人填 theme.c，組長負責 theme.h。本次沒有改動它們。媒體版有現成的 ThemeType 路徑與備援，因此資料表未填仍能顯示主題圖。main 尚未納入這份 Renderer，單看 main 不能判斷媒體分支的圖像進度。
+2. 當時兩邊的 theme_get() 均為空實作，已由組員 C 於 5eeee9b 補齊。媒體版有現成的 ThemeType 路徑與備援，因此資料表未填仍能顯示主題圖。main 尚未納入這份 Renderer，單看 main 不能判斷媒體分支的圖像進度。
 3. git ls-files media_demo 無結果。V4 Studio 原始碼、試聽候選和展示操作留在本機。正式移植以 src/media/、assets/ 和測試為準。下表比較本機 media_demo/v4/studio.c、其引入的 demo.c 與正式模組。
 
 ### V4 功能對照
