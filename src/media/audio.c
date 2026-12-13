@@ -1,5 +1,7 @@
 #include "media/audio.h"
 #include <raylib.h>
+#include <stdlib.h>
+#include <string.h>
 
 // 暫定素材位置，檔名確認後只需修改此表。
 static const char *const paths[SFX_COUNT] = {
@@ -13,6 +15,7 @@ static const char *const paths[SFX_COUNT] = {
 
 static Sound effects[SFX_COUNT];
 static Sound music;
+static char *musicPath;
 static bool ready;
 
 static Sound load_clip(const char *path)
@@ -38,10 +41,24 @@ void audio_play(SoundId id)
 void audio_play_music(const char *path)
 {
     if (!ready || !IsAudioDeviceReady()) return;
+    if (!path || !*path) return;
+    // 同一首曲子直接從頭播放，不重讀檔案。
+    if (musicPath && strcmp(musicPath, path) == 0) {
+        StopSound(music);
+        PlaySound(music);
+        return;
+    }
     // 主迴圈沒有串流更新介面，短背景曲一次載入，換曲失敗保留原曲。
     Sound next = load_clip(path);
     if (!IsSoundValid(next)) return;
+    char *copy = malloc(strlen(path) + 1);
+    if (!copy) {
+        UnloadSound(next);
+        return;
+    }
+    strcpy(copy, path);
     audio_stop_music();
+    musicPath = copy;
     music = next;
     PlaySound(music);
 }
@@ -54,6 +71,8 @@ void audio_stop_music(void)
         UnloadSound(music);
     }
     music = (Sound){0};
+    free(musicPath);
+    musicPath = NULL;
 }
 
 void audio_close(void)
