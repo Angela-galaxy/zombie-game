@@ -18,13 +18,6 @@
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 450
 
-/* 風格名稱（給選風格畫面顯示用；與 theme.h 的列舉順序一致） */
-static const char* THEME_NAMES[NUM_THEMES] = {
-    "Christmas",
-    "Chinese New Year",
-    "Final Exam",
-};
-
 /* 處理「非遊戲中」狀態的輸入與狀態轉換。
  * 回傳 true 表示目前是選單／結算畫面（不跑 game_update）。 */
 static bool handle_menu_state(Game* g, const InputState* in)
@@ -69,41 +62,6 @@ static bool handle_menu_state(Game* g, const InputState* in)
     }
 }
 
-/* 畫選單／結算畫面的文字（渲染器目前只畫骨架，先由這裡補上；
- * 組員 C 的渲染器完成後可以搬過去） */
-static void draw_menu_screen(const Game* g)
-{
-    switch (g->state) {
-    case GAME_STATE_MENU:
-        DrawText("ZOMBIE TSUNAMI", 230, 120, 40, DARKGREEN);
-        DrawText("Press SPACE to start", 280, 250, 20, DARKGRAY);
-        break;
-
-    case GAME_STATE_THEME_SELECT:
-        DrawText(TextFormat("Level %d", g->currentLevel), 320, 100, 30, DARKBLUE);
-        DrawText("Choose theme (LEFT/RIGHT):", 230, 170, 20, DARKGRAY);
-        DrawText(THEME_NAMES[g->currentTheme], 300, 220, 30, MAROON);
-        DrawText("Press SPACE to start", 280, 300, 20, DARKGRAY);
-        break;
-
-    case GAME_STATE_LEVEL_CLEAR:
-        DrawText("LEVEL CLEAR!", 270, 150, 40, GREEN);
-        DrawText(TextFormat("Score: %d", g->score.coins), 320, 220, 20, DARKGRAY);
-        DrawText("Press SPACE for next level", 250, 280, 20, DARKGRAY);
-        break;
-
-    case GAME_STATE_GAME_OVER:
-        DrawText("GAME OVER", 280, 150, 40, RED);
-        DrawText(TextFormat("Score: %d", g->score.coins), 320, 220, 20, DARKGRAY);
-        DrawText("Press SPACE to return to menu", 230, 280, 20, DARKGRAY);
-        break;
-
-    case GAME_STATE_PLAYING:
-    default:
-        break;
-    }
-}
-
 int main(void)
 {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Zombie Tsunami");
@@ -136,7 +94,6 @@ int main(void)
 
         renderer_begin_frame();
         renderer_render_game(&game);
-        if (menuState) draw_menu_screen(&game);
         renderer_end_frame();
     }
 
