@@ -9,6 +9,9 @@
 #include <stdbool.h>
 #include "vector2d.h"
 
+#define CHEST_WIDTH   28.0f   /* 寶箱碰撞盒寬（像素；對齊 renderer 畫的大小） */
+#define CHEST_HEIGHT  28.0f   /* 寶箱碰撞盒高 */
+
 typedef struct {
     Vector2D pos;        /* 位置 */
     bool     opened;     /* 有沒有被打開 */

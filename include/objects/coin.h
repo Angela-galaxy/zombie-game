@@ -8,6 +8,9 @@
 #include <stdbool.h>
 #include "vector2d.h"
 
+#define COIN_WIDTH   20.0f   /* 金幣碰撞盒寬（像素；對齊 renderer 畫的大小） */
+#define COIN_HEIGHT  20.0f   /* 金幣碰撞盒高 */
+
 typedef struct {
     Vector2D pos;       /* 位置 */
     int      value;     /* 這枚金幣值幾分 */

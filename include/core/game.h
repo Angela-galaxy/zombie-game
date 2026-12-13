@@ -33,6 +33,12 @@ typedef struct {
     EntityManager entities;       /* 場景物件 */
 
     float         humanSpawnTimer;/* 距離下次生成墜落的人還剩幾秒（歸零就生成） */
+
+    /* --- 以下由 game.c 使用 --- */
+    float         spawnX;         /* 生成游標：場景物件已生成到這個世界 x（往右推） */
+    float         ufoTimer;       /* 飛碟光柱計時（歸零 +1 隻殭屍） */
+    float         waveHeight;     /* 海嘯浪高（按住上升、放開下降；歸零技能提前結束） */
+    bool          hold;           /* 目前是否按住（龍滑翔／氣球下降／海嘯維持浪高用） */
 } Game;
 
 /* 初始化遊戲（進入主選單） */

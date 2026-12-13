@@ -18,6 +18,9 @@
 
 #define SKILL_DURATION 10.0f   /* 技能持續秒數（原版風格，可調整） */
 
+#define PICKUP_WIDTH   24.0f   /* 技能道具碰撞盒寬（像素；對齊 renderer 畫的大小） */
+#define PICKUP_HEIGHT  24.0f   /* 技能道具碰撞盒高 */
+
 typedef enum {
     SKILL_NONE = 0,    /* 一般形態（沒變身） */
     SKILL_DRAGON,      /* 龍：滑翔飛；滿級後噴火燒掉炸彈與車輛 */

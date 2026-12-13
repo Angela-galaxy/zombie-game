@@ -1,8 +1,30 @@
 /* game.c —— 遊戲主狀態實作：主迴圈、狀態機、關卡流程 */
 #include "core/game.h"
 #include <string.h>
-#include <stdlib.h>   /* rand()：隨機生成人 */
+#include <stdlib.h>   /* rand()：隨機生成人與場景物件 */
 #include <time.h>    /* time()：當 random seed */
+
+/* 碰撞盒尺寸直接用各物件標頭檔的常數（COIN_WIDTH、BOMB_WIDTH…），
+ * 確保生成、碰撞、回收、繪製四邊永遠一致 */
+
+#define SPAWN_AHEAD  1100.0f   /* 在殭屍群前方多遠開始生成物件（像素） */
+#define COIN_VALUE   10        /* 每枚金幣的值（＝積分） */
+#define EAT_SCORE    5         /* 吃 1 個人給幾分 */
+
+/* --- 碰撞盒小工具 --- */
+static Rect coin_rect(const Coin* c)     { Rect r = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };   return r; }
+static Rect bomb_rect(const Bomb* b)     { Rect r = { b->pos.x, b->pos.y, BOMB_WIDTH, BOMB_HEIGHT };   return r; }
+static Rect chest_rect(const Chest* c)   { Rect r = { c->pos.x, c->pos.y, CHEST_WIDTH, CHEST_HEIGHT }; return r; }
+static Rect pickup_rect(const PowerUp* p){ Rect r = { p->pos.x, p->pos.y, PICKUP_WIDTH, PICKUP_HEIGHT }; return r; }
+
+/* 目前形態是否對炸彈免疫？（機甲、海嘯、滿級龍） */
+static bool bomb_immune(const Game* g)
+{
+    SkillType s = g->horde.currentSkill;
+    if (s == SKILL_MECHA || s == SKILL_TSUNAMI) return true;
+    if (s == SKILL_DRAGON && powerup_is_max_level(SKILL_DRAGON, g->currentLevel)) return true;
+    return false;
+}
 
 void game_init(Game* g)
 {
@@ -25,6 +47,11 @@ void game_start_level(Game* g, int level, ThemeType theme)
     horde_init(&g->horde);
     entity_manager_init(&g->entities);
     g->humanSpawnTimer = 1.5f;   /* 開關後 1.5 秒開始掉人 */
+    g->time = 0.0f;              /* 每關重新計時 */
+    g->spawnX = HORDE_START_X + 700.0f;   /* 第一組物件生在起點前方 700 像素 */
+    g->ufoTimer = 0.5f;
+    g->waveHeight = 0.0f;
+    g->hold = false;
     g->state = GAME_STATE_PLAYING;
 }
 
@@ -34,7 +61,172 @@ void game_next_level(Game* g)
         g->state = GAME_STATE_MENU;        /* 已破全部關卡 → 回主選單 */
         return;
     }
+    g->currentLevel++;
     g->state = GAME_STATE_THEME_SELECT;    /* 下一關：再選風格 */
+}
+
+/* 在 (x, y) 生成一組場景物件（金幣列／地上的人／炸彈／寶箱／空段） */
+static void spawn_chunk(Game* g, float x)
+{
+    EntityManager* em = &g->entities;
+    float groundY = g->horde.groundY;
+    int r = rand() % 100;
+    bool highDiff = score_is_high_diff(&g->score);   /* 高難度區：炸彈變多 */
+
+    if (r < 35) {
+        /* 金幣列：3～5 枚，高度-random（有些要跳起來吃） */
+        int n = 3 + rand() % 3;
+        for (int i = 0; i < n; i++) {
+            float y = groundY - 40.0f - (float)(rand() % 80);
+            entity_manager_spawn_coin(em, x + (float)i * 30.0f, y, COIN_VALUE);
+        }
+    } else if (r < 55) {
+        /* 地上的人：1～2 個 */
+        int n = 1 + rand() % 2;
+        for (int i = 0; i < n; i++) {
+            entity_manager_spawn_human(em, x + (float)i * 40.0f, groundY - HUMAN_HEIGHT);
+        }
+    } else if (r < (highDiff ? 85 : 75)) {
+        /* 炸彈：一半在地上、一半在空中吊掛 */
+        bool inAir = (rand() % 2) == 0;
+        float y = inAir ? groundY - 150.0f - (float)(rand() % 80)
+                        : groundY - BOMB_HEIGHT;
+        entity_manager_spawn_bomb(em, x, y, inAir);
+    } else if (r < 92) {
+        /* 空段（讓玩家喘口氣） */
+    } else {
+        /* 寶箱：碰到打開、隨機掉出已解鎖技能 */
+        entity_manager_spawn_chest(em, x, groundY - CHEST_HEIGHT);
+    }
+}
+
+/* 不斷在殭屍群前方生成，直到生成游標推到 SPAWN_AHEAD 之外 */
+static void spawn_ahead(Game* g)
+{
+    float limit = g->horde.pos.x + SPAWN_AHEAD;
+    while (g->spawnX < limit) {
+        spawn_chunk(g, g->spawnX);
+        g->spawnX += 180.0f + (float)(rand() % 160);   /* 下一組：前方 180～340 像素 */
+    }
+}
+
+/* 碰撞判定：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身 */
+static void handle_collisions(Game* g)
+{
+    if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
+    Rect hr = horde_get_rect(&g->horde);
+    EntityManager* em = &g->entities;
+
+    /* 金幣：碰到 → collected、分數 +value */
+    for (int i = 0; i < em->coinCount; i++) {
+        Coin* c = &em->coins[i];
+        if (!c->collected && physics_rect_overlap(hr, coin_rect(c))) {
+            c->collected = true;
+            score_add(&g->score, c->value);
+        }
+    }
+
+    /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1 */
+    for (int i = 0; i < em->bombCount; i++) {
+        Bomb* b = &em->bombs[i];
+        if (!b->exploded && physics_rect_overlap(hr, bomb_rect(b))) {
+            b->exploded = true;
+            if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
+        }
+    }
+
+    /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方） */
+    for (int i = 0; i < em->chestCount; i++) {
+        Chest* c = &em->chests[i];
+        if (!c->opened && physics_rect_overlap(hr, chest_rect(c))) {
+            c->opened = true;
+            c->openTimer = 0.0f;
+            SkillType t = powerup_random_unlocked(g->currentLevel);
+            if (t != SKILL_NONE) {
+                entity_manager_spawn_pickup(em, c->pos.x + 50.0f, c->pos.y, t);
+            }
+        }
+    }
+
+    /* 技能道具：碰到 → 變身（啟動技能倒數） */
+    for (int i = 0; i < em->pickupCount; i++) {
+        PowerUp* p = &em->pickups[i];
+        if (!p->collected && physics_rect_overlap(hr, pickup_rect(p))) {
+            p->collected = true;
+            const SkillInfo* info = powerup_get_info(p->type);
+            horde_activate_skill(&g->horde, p->type,
+                                 info ? info->duration : SKILL_DURATION);
+            g->ufoTimer = 0.5f;      /* 飛碟光柱重新計時 */
+            g->waveHeight = 60.0f;   /* 海嘯初始浪高 */
+        }
+    }
+}
+
+/* 技能效果：在 horde_update() 之後呼叫（直接微調殭屍群的狀態） */
+static void apply_skill_effects(Game* g, float dt)
+{
+    Horde* h = &g->horde;
+    if (h->currentSkill == SKILL_NONE) return;
+
+    switch (h->currentSkill) {
+    case SKILL_UFO:
+        /* 光柱不斷變出新殭屍：每 0.5 秒 +1 */
+        g->ufoTimer -= dt;
+        if (g->ufoTimer <= 0.0f) {
+            horde_grow(h, 1);
+            g->ufoTimer = 0.5f;
+        }
+        break;
+
+    case SKILL_DRAGON:
+        /* 按住滑翔：限制下落速度 → 慢慢飄（放開就正常重力落下） */
+        if (g->hold) {
+            int visible = horde_visible_count(h);
+            for (int i = 0; i < visible; i++) {
+                Zombie* z = &h->members[i];
+                if (!z->onGround && z->vel.y > 50.0f) z->vel.y = 50.0f;
+            }
+        }
+        break;
+
+    case SKILL_BALLOON:
+        /* 飄浮空中：慢慢升到固定高度懸浮；按住則下降。
+         * 技能結束時 onGround 是 false → 靠重力自然落回地面 */
+        {
+            float targetY = h->groundY - 170.0f;
+            int visible = horde_visible_count(h);
+            for (int i = 0; i < visible; i++) {
+                Zombie* z = &h->members[i];
+                if (g->hold) {
+                    z->pos.y += 120.0f * dt;          /* 按住：下降 */
+                } else if (z->pos.y > targetY) {
+                    z->pos.y -= 40.0f * dt;           /* 慢慢上升 */
+                } else {
+                    z->pos.y = targetY;               /* 懸浮在目標高度 */
+                }
+                z->vel.y = 0.0f;
+                z->onGround = false;
+            }
+        }
+        break;
+
+    case SKILL_TSUNAMI:
+        /* 按住維持浪高：按住浪上升、放開浪下降；浪歸零 → 技能提前結束 */
+        g->waveHeight += (g->hold ? 80.0f : -50.0f) * dt;
+        if (g->waveHeight > 100.0f) g->waveHeight = 100.0f;
+        if (g->waveHeight <= 0.0f) {
+            horde_activate_skill(h, SKILL_NONE, 0.0f);   /* 浪沒了 → 變回一般形態 */
+        }
+        break;
+
+    case SKILL_MECHA:
+        /* 機甲：電鋸碾碎一切（炸彈免疫在 handle_collisions 處理），無額外效果 */
+        break;
+
+    case SKILL_NONE:
+    case SKILL_COUNT:
+        break;
+    }
 }
 
 void game_update(Game* g, float dt)
@@ -43,14 +235,27 @@ void game_update(Game* g, float dt)
 
     g->time += dt;
     horde_update(&g->horde, dt);   /* 殭屍群移動、跳躍、重力 */
+    apply_skill_effects(g, dt);    /* 技能效果（飛碟生殭屍、龍滑翔、氣球飄浮、海嘯浪） */
 
     /* 人：動畫、從天空墜落 */
     for (int i = 0; i < g->entities.humanCount; i++) {
         human_update(&g->entities.humans[i], dt, g->horde.groundY);
     }
 
-    /* 吃人：碰到的人消失、殭屍 +1 */
-    horde_eat_humans(&g->horde, g->entities.humans, g->entities.humanCount);
+    /* 金幣／技能道具：漂浮動畫；寶箱：打開動畫計時 */
+    for (int i = 0; i < g->entities.coinCount; i++) {
+        coin_update(&g->entities.coins[i], dt);
+    }
+    for (int i = 0; i < g->entities.pickupCount; i++) {
+        g->entities.pickups[i].bobTimer += dt;
+    }
+    for (int i = 0; i < g->entities.chestCount; i++) {
+        if (g->entities.chests[i].opened) g->entities.chests[i].openTimer += dt;
+    }
+
+    /* 吃人：碰到的人消失、殭屍 +1、每隻 +EAT_SCORE 分 */
+    int eaten = horde_eat_humans(&g->horde, g->entities.humans, g->entities.humanCount);
+    if (eaten > 0) score_add(&g->score, eaten * EAT_SCORE);
 
     /* 定時生成墜落的人：每 2～4 秒掉 1～2 個人，
      * 出生在殭屍群前方不遠處、畫面上方（y = -50），慢慢飄下來讓玩家跳起來接 */
@@ -64,20 +269,29 @@ void game_update(Game* g, float dt)
         g->humanSpawnTimer = 2.0f + (float)(rand() % 201) / 100.0f;  /* 下次：2.00～4.00 秒 */
     }
 
-    /* 回收：被吃掉的、或被拋在畫面後面的清掉，避免陣列無限累積 */
+    /* 在殭屍群前方生成金幣、炸彈、寶箱、地上的人 */
+    spawn_ahead(g);
+
+    /* 碰撞：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身 */
+    handle_collisions(g);
+
+    /* 回收：被吃掉的、已處理的、或被拋在畫面後面的清掉，避免陣列無限累積 */
     entity_manager_update(&g->entities, g->horde.pos.x - 100.0f);
 
-    /* TODO: 碰撞（被炸－1）、計分 */
+    /* 過關／Game Over 判定 */
+    if (score_is_cleared(&g->score)) {
+        g->state = GAME_STATE_LEVEL_CLEAR;
+    } else if (game_is_game_over(g)) {
+        g->state = GAME_STATE_GAME_OVER;
+    }
 }
 
 void game_handle_input(Game* g, bool jump, bool hold)
 {
     if (g->state != GAME_STATE_PLAYING) return;
 
+    g->hold = hold;   /* 記錄按住狀態（龍滑翔／氣球下降／海嘯維持浪高用） */
     if (jump) horde_jump(&g->horde);   /* 依序跟跳 */
-
-    (void)hold;
-    /* TODO: 龍滑翔／氣球下降／海嘯維持浪高用 hold */
 }
 
 bool game_is_cleared(const Game* g)
