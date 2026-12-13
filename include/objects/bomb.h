@@ -8,6 +8,10 @@
 
 #include <stdbool.h>
 #include "vector2d.h"
+#include "objects/horde.h"
+
+#define BOMB_WIDTH   24.0f   /* 炸彈碰撞盒寬（對齊 renderer 畫的 24x24） */
+#define BOMB_HEIGHT  24.0f   /* 炸彈碰撞盒高 */
 
 typedef struct {
     Vector2D pos;       /* 位置 */
@@ -17,5 +21,9 @@ typedef struct {
 
 /* 初始化一個炸彈 */
 void bomb_init(Bomb* b, float x, float y, bool inAir);
+
+/* 碰撞偵測：殭屍群碰到炸彈 → 爆炸、殭屍 -1。
+ * 回傳 true = 這幀有炸到（音效、特效用）。空中／地面炸彈行為相同。 */
+bool bomb_check(Bomb* b, Horde* h);
 
 #endif /* BOMB_H */

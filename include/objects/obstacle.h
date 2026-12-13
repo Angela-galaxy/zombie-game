@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include "vector2d.h"
+#include "objects/horde.h"
 
 typedef struct {
     Vector2D pos;       /* 位置 */
@@ -19,5 +20,9 @@ typedef struct {
 
 /* 初始化一個障礙物 */
 void obstacle_init(Obstacle* o, float x, float y, float w, float h, int damage);
+
+/* 碰撞偵測：殭屍群碰到障礙物 → 殭屍 -damage、標記 destroyed。
+ * 回傳 true = 這幀有撞上。坑洞與車輛統一用這套邏輯。 */
+bool obstacle_check(Obstacle* o, Horde* h);
 
 #endif /* OBSTACLE_H */

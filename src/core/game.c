@@ -1,9 +1,12 @@
 /* game.c —— 遊戲主狀態實作：主迴圈、狀態機、關卡流程 */
 #include "core/game.h"
+#include <stdlib.h>
+#include <time.h>
 #include <string.h>
 
 void game_init(Game* g)
 {
+    srand((unsigned)time(NULL));   /* 隨機播種：寶箱抽技能才不會每次都一樣 */
     memset(g, 0, sizeof(*g));
     g->state = GAME_STATE_MENU;
     g->currentLevel = 1;
@@ -48,7 +51,29 @@ void game_update(Game* g, float dt)
     /* 吃人：碰到的人消失、殭屍 +1 */
     horde_eat_humans(&g->horde, g->entities.humans, g->entities.humanCount);
 
-    /* TODO: 碰撞（被炸－1）、生成物件、計分 */
+    /* 金幣：漂浮動畫＋碰到自動撿起、計分 */
+    for (int i = 0; i < g->entities.coinCount; i++) {
+        coin_update(&g->entities.coins[i], dt);
+        int gained = coin_check(&g->entities.coins[i], &g->horde);
+        if (gained > 0) score_add(&g->score, gained);
+    }
+
+    /* 炸彈：碰到 → 殭屍 -1 */
+    for (int i = 0; i < g->entities.bombCount; i++) {
+        bomb_check(&g->entities.bombs[i], &g->horde);
+    }
+
+    /* 寶箱：碰到 → 打開、抽到的技能直接套用 */
+    for (int i = 0; i < g->entities.chestCount; i++) {
+        SkillType skill = chest_check(&g->entities.chests[i], &g->horde, g->currentLevel);
+        if (skill != SKILL_NONE) {
+            horde_activate_skill(&g->horde, skill, SKILL_DURATION);
+        }
+    }
+
+    /* 障礙物：EntityManager 尚無障礙物陣列，暫無法接線（obstacle_check() 已備妥） */
+
+    /* TODO: 生成物件、回收（entity_manager_update） */
 }
 
 void game_handle_input(Game* g, bool jump, bool hold)
