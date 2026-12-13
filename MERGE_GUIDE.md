@@ -1,6 +1,53 @@
-﻿# 組長合併指南
+# 組長合併指南
 
-本次只驗證，未執行分支合併。以下操作由組長在獨立整合分支進行。核對基準為 origin/main 的 2a7cc26、origin/feature/audio-ext 的 ebc842a，以及 feature/media 的 c8a9d24。文件之後若有程式異動，先重新核對。
+## 本輪補充：以 9e4ba0b 為比較基準，採用 2f780b7 的暫停繪製
+
+已 fetch 核對 main 與 feature/human-spawn 均在 2a7cc26，feature/audio-ext 仍為 ebc842a。前次基準之後媒體分支新增文件及本輪暫停繪製、媒體測試。請合併包含 2f780b7 的最新 feature/media。以下舊基準僅記錄前次比較，不要退回舊提交。
+
+### 暫停介面由組長確認
+
+1. 保留新版 renderer.c 的 render_scene、pause_panel 和 renderer_render_game。新面板沒有按鍵提示，未占用空白鍵或 Esc。公開 renderer.h 沒有增加入口。
+2. 組長決定以 GameState 新值或獨立旗標表達暫停，指定切換與恢復的輸入。若選擇新增 GAME_STATE_PAUSED，請在狀態已宣告後才將 renderer_render_game 內的 render_scene(g, false) 換成下列判斷。若採旗標則使用實際欄位，不要同時建立兩種狀態。
+
+```c
+render_scene(g, g != NULL && g->state == GAME_STATE_PAUSED);
+```
+
+3. 若擴充 enum，請一併處理相關 switch 的新列舉值，包含 Renderer 的早退分支所對應的 switch，避免 -Wswitch 警告。不要把暫停當作 MENU，否則主選單會重設相機。暫停期間保留 currentTheme、Game、實體與時間，不呼叫更新物理或跳躍的函式。繼續每幀繪製。恢復時不要補算暫停時長，也不要把恢復按鍵重送成跳躍。
+4. 目前沒有正式 Audio 暫停介面。若需音訊同步凍結，由組長確認呼叫點及介面，再由 C 管理有效音軌與事件音效的暫停、續播。不要借用 audio_close 或重新載入主題模擬暫停。Demo 的 freeze 直接操作其私有音庫，不能照搬。
+5. 組長接線後，實機分別在跑步、跳躍和開箱中暫停，確認背景、鏡頭、HUD、分數、物件及時間一致，恢復不跳幀。現在的模組測試只驗證繪製層。
+
+### 主題資料與聲畫對應
+
+- 風格負責人填 src/theme.c 的原有 theme_get，組長維護 include/theme.h。當前兩邊均回傳 NULL。保留無效值回傳 NULL 的契約，以既有 ThemeType 為唯一索引，不另建管理器。
+- THEME_CHRISTMAS、THEME_CHINESE_NEW_YEAR、THEME_FINAL_EXAM 依序對應 christmas、cny、exam。下表路徑以 assets/主題資料夾/ 為根，預設圖選 01。保留 Renderer 的動畫及多外觀查找。
+
+|ThemeInfo 欄位或使用者|相對路徑|
+|---|---|
+|backgroundPath|bg.png|
+|humanPath、zombiePath|human/human_01.png、zombie/zombie_01.png|
+|coinPath、bombPath|coin/coin_01.png、bomb/bomb_01.png|
+|chestPath|animation/chest/open_00.png|
+|Renderer 雙層捲動|scroll/scene.png、scroll/ground.png|
+|Audio 雙軌|audio/bgm.ogg、audio/ambience.ogg|
+|Audio 事件|audio/ 下的 jump、eat、coin、bomb、chest、skill 各自加 .wav|
+
+現有 ThemeInfo 沒有音樂、環境或分層背景欄位。不要把 OGG 路徑塞進圖片欄位。先沿用既有目錄，若要集中路徑再由組長確認介面。補 theme.c 本身不會啟動音樂。
+
+**切換順序**：組長在 game_init 後套用初始主題；每幀處理選單、關卡與隨機選擇後，若 currentTheme 改變，在新主題事件播放前把相同值交給第 3 節的音訊轉接。若主題選單要即時試聽，左右切換當幀也要套用。UI 與 Renderer 只讀同一個 Game。每幀更新串流一次，勿從繪圖函式觸發聲音。以三主題輪換再返回第一個主題，逐一驗證角色、地面、背景、UI、兩條聲軌及事件音效。
+
+### 新增測試
+
+第 5 節的 MEDIA_INTERNAL_TEST 在本版增加到 78 項。若需核對面板，可另執行以下命令，從根目錄讀取正式素材。輸出的 PNG 是本機測試產物，勿提交。
+
+```sh
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude -DMEDIA_INTERNAL_TEST -DMEDIA_EXPORT_PAUSE media_test.c src/theme.c src/core/score.c -o pause_test.exe -lraylib -lopengl32 -lgdi32 -lwinmm
+./pause_test.exe
+```
+
+共 81 項檢查，輸出 pause_exam.png、pause_christmas.png、pause_cny.png。這條測試直接向 render_scene 傳入 true，不提供正式暫停控制。
+
+前次只驗證，未執行分支合併。以下操作由組長在獨立整合分支進行。核對基準為 origin/main 的 2a7cc26、origin/feature/audio-ext 的 ebc842a，以及 feature/media 的 c8a9d24。文件之後若有程式異動，先重新核對。
 
 ## 1. 先確認分支順序
 
