@@ -6,6 +6,7 @@
 #include "core/game.h"
 #include "media/renderer.h"
 #include "media/audio.h"
+#include "media/audio_ext.h"
 #include "media/input.h"
 #include "media/resource_manager.h"
 
@@ -20,6 +21,7 @@ int main(void)
 
     renderer_init(SCREEN_WIDTH, SCREEN_HEIGHT);
     audio_init();
+    audio_ext_init();
 
     Game game;
     game_init(&game);
@@ -35,6 +37,7 @@ int main(void)
 
         game_handle_input(&game, input.jumpPressed, input.holdPressed);
         game_update(&game, dt);
+        audio_ext_update();
 
         renderer_begin_frame();
         renderer_render_game(&game);
@@ -42,6 +45,7 @@ int main(void)
     }
 
     resource_unload_all();
+    audio_ext_close();
     audio_close();
     CloseAudioDevice();
     CloseWindow();
