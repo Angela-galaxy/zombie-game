@@ -110,14 +110,22 @@ static void runner(int x, int y, int unit, bool zombie, float time)
     else DrawRectangle(x + unit, y, 10*unit, 2*unit, ink);
 }
 
-static void menu(void)
+static const char *theme_dir(ThemeType theme);
+static bool draw_variant(ThemeType theme, const char *kind, int id, int frame,
+                         const char *fallback, int x, int y, int w, int h);
+
+static void menu(ThemeType theme)
 {
     title("ZOMBIE", 46, 78, lime);
     title("TSUNAMI", 122, 72, WHITE);
     DrawRectangle(164, 208, 472, 38, Fade(ink, 0.9f));
     centered("COLLECT COINS   /   GROW YOUR HORDE", 400, 217, 20, WHITE);
     float t = (float)GetTime();
-    for (int i = 0; i < 3; ++i) runner(253 + i*62, STREET - 64, 4, true, t + i);
+    for (int i = 0; i < 3; ++i) {
+        int f = ((int)fmod(t*11,8)+i*3)%8;
+        if (!draw_variant(theme,"zombie",i+1,f,NULL,253+i*62,STREET-64,48,64))
+            runner(253+i*62,STREET-64,4,true,t+i);
+    }
     for (int i = 0; i < 3; ++i) {
         int y = 312 - (int)(8*sinf(t*4 + i));
         DrawCircle(465 + i*38, y, 13, gold);
@@ -159,12 +167,15 @@ static void theme_icon(ThemeType theme, int x)
 static void theme_menu(ThemeType current)
 {
     title("CHOOSE A THEME", 78, 48, WHITE);
+    DrawRectangle(96,359,608,44,Fade(ink,.94f));
+    centered("LEFT / RIGHT   SELECT     SPACE / CLICK   START",400,372,18,WHITE);
     for (int i = 0; i < NUM_THEMES; ++i) {
         int x = 400 + (2*i - NUM_THEMES + 1)*115;
         bool selected = current == (ThemeType)i;
         DrawRectangle(x - 105, 179, 210, 144, selected ? lime : ink);
         DrawRectangleGradientV(x - 99, 185, 198, 91, palettes[i].sky, palettes[i].horizon);
-        theme_icon((ThemeType)i, x);
+        if (!sprite(TextFormat("assets/%s/bg.png",theme_dir((ThemeType)i)),x-99,185,198,91))
+            theme_icon((ThemeType)i, x);
         centered(palettes[i].label, x, 290, 20, selected ? ink : WHITE);
     }
 }
@@ -218,11 +229,107 @@ static void draw_strip(Texture2D tex,int y,int height,double distance)
                        (Rectangle){x,y,tex.width,height},(Vector2){0},0,WHITE);
 }
 
+static void decor_star(int x,int y,int r,Color c)
+{
+    DrawRectangle(x-r,y,2*r+1,1,c);
+    DrawRectangle(x,y-r,1,2*r+1,c);
+}
+
+// V4 的裝飾定位以 1440px 場景為準。使用遊戲時間，避免暫停仍在動。
+static void scene_decor(ThemeType theme, double distancePx, float t) {
+    if(theme==THEME_FINAL_EXAM)DrawRectangle(0,0,800,370,Fade(DARKBLUE,.26));
+    for(int base=-scroll_offset(distancePx*.5,1440);base<800;base+=1440){
+        if(theme==THEME_FINAL_EXAM){
+            int x=base+282;
+            DrawCircle(x,194,11,(Color){223,215,209,255});
+            for(int j=0;j<12;j++)DrawPixel(x+10*cos(j*PI/6),194+10*sin(j*PI/6),ink);
+            DrawLine(x,194,x+9*sin(t),194-9*cos(t),MAROON);
+            DrawLine(x,194,x+6*cos(.12*t),194+6*sin(.12*t),BLACK);
+            for(int j=0;j<5;j++)if(sin(t*1.31+j*7.9)>.59)
+                DrawRectangle(base+522+34*j,220,9,13,Fade(GOLD,.46));
+        }else if(theme==THEME_CHRISTMAS){
+            for(int j=0;j<30;j++){
+                int h=j*59%161;
+                if(sin(t*3+j*7)>.25)decor_star(base+284+(j*997%(h/2+1))-h/4,178+h,3,j%2?GOLD:PINK);
+            }
+            for(int j=0;j<9;j++){
+                float u=fmod(t*.36+j/9.,1);
+                DrawCircle(base+916+u*24,217-u*75,3+9*u,Fade(WHITE,.42*(1-u)));
+            }
+        }else{
+            for(int j=0;j<7;j++){
+                int x=base+770+j*25,y=164+12*sin(j*PI/6);
+                DrawLine(x,y,x+3*sin(t*2+j),y+12,GOLD);
+                x+=3*sin(t*2+j);DrawEllipse(x,y+14,6,8,RED);DrawLine(x,y+20,x,y+26,GOLD);
+                DrawRectangle(base+744+j*22,248,10,19,Fade(GOLD,.32+.17*sin(t+j)));
+            }
+            for(int j=0;j<5;j++){
+                float u=fmod(t+j*2.79,3.41+j*.32);
+                if(u>1.2)continue;
+                for(int h=0;h<24;h++){
+                    float r=(j%2&&h%2?29:48+j*4)*sqrtf(u),a=h*PI/12;
+                    DrawCircle(base+108+j*287+cos(a)*r,88+sin(a)*r+22*u*u,2,Fade((Color[]){PINK,GOLD,SKYBLUE}[j%3],1-u/1.2));
+                }
+            }
+        }
+    }
+    if(theme==THEME_FINAL_EXAM)for(int j=0;j<8;j++){
+        int x=(int)fmod(j*163+t*9+distancePx*.1,1100)-150;
+        int y=48+j%3*15;
+        // Fill each column once. Layered transparent ellipses give visible rings.
+        for(int u=-96;u<=96;u+=3){
+            int height=0;
+            for(int k=-3;k<=3;k++){
+                int r=17+(4-abs(k))*4+((j*17+k*k)%9),dx=u-23*k;
+                if(abs(dx)<r)height=(int)fmaxf(height,sqrtf(r*r-dx*dx));
+            }
+            if(height){
+                DrawRectangle(800-x+u,y-height,3,height+4,Fade((Color){39,48,86,255},.27));
+                DrawRectangle(800-x+u,y+4,3,height/4,Fade((Color){65,76,109,255},.25));
+            }
+        }
+    }
+    for(int i=0;i<(theme==THEME_CHRISTMAS?95:23);i++){
+        int x=fmod(1300+i*137+sin(t*.8+i)*27-fmod(distancePx*.25,900),900)-50;
+        int y=fmod(i*97+t*(17+i%34),354);
+        if(theme==THEME_CHRISTMAS){
+            if(i%4)DrawCircle(x,y,1+i%2,Fade(WHITE,.7));
+            else decor_star(x,i*43%132,2,Fade(WHITE,.54+.42*sin(t*2+i)));
+        }else if(theme==THEME_CHINESE_NEW_YEAR)DrawRectangle(x,y,2+i%3,4,Fade(GOLD,.69));
+        else{
+            DrawRectanglePro((Rectangle){x,y,10,13},(Vector2){5,6},30*sin(i+t),Fade(WHITE,.65));
+            if(i%4==0)DrawLine(x-3,y,x+3,y-2,RED);
+        }
+    }
+    int x=810-fmod(t+3,17)*104;
+    if(theme==THEME_CHRISTMAS){
+        DrawRectangle(x,96,29,7,ink);DrawLine(x,105,x+35,105,ink);
+        DrawCircle(x+8,92,5,ink);DrawLine(x,95,x-25,89,ink);
+        for(int j=0;j<2;j++){
+            int u=x-30-j*22;DrawEllipse(u,88,8,4,ink);DrawCircle(u-7,83,3,ink);
+            DrawLine(u-7,84,u-10,77,ink);DrawLine(u,90,u+4,96,ink);
+        }
+    }else if(theme==THEME_CHINESE_NEW_YEAR){
+        for(int j=0;j<19;j++)DrawCircle(x+j*6,216+9*sin(j*.5+t*4),j?5:9,Fade(ink,.76));
+        int y=216+9*sin(t*4);
+        DrawRectangle(x-16,y-2,16,7,ink);
+        DrawTriangle((Vector2){x-3,y-5},(Vector2){x+4,y-4},(Vector2){x+12,y-21},ink);
+        DrawLine(x-12,y+3,x-9,y+15,ink);
+        DrawLine(x-14,y,x-24,y-6,ink);
+        DrawCircle(x-4,y-2,2,GOLD);
+        for(int j=2;j<18;j+=3){
+            int v=216+9*sin(j*.5+t*4);
+            DrawTriangle((Vector2){x+j*6-4,v-2},(Vector2){x+j*6+4,v-2},(Vector2){x+j*6+4,v-11},ink);
+            DrawLine(x+j*6,v,x+j*6,v+16,ink);
+        }
+    }
+}
+
 static bool scenery(ThemeType theme, double distance)
 {
     const char *dir = theme_dir(theme);
-    Texture2D back = resource_load_texture(TextFormat("media_demo/v3/assets/%s/scroll/scene.png",dir));
-    Texture2D ground = resource_load_texture(TextFormat("media_demo/v3/assets/%s/scroll/ground.png",dir));
+    Texture2D back = resource_load_texture(TextFormat("assets/%s/scroll/scene.png",dir));
+    Texture2D ground = resource_load_texture(TextFormat("assets/%s/scroll/ground.png",dir));
     if (!back.id || !ground.id) {
         const char *scene = theme == THEME_FINAL_EXAM ? "campus" :
                             theme == THEME_CHINESE_NEW_YEAR ? "town" : "village";
@@ -310,7 +417,9 @@ static void entities(const Game *g, const ThemeInfo *art, ThemeType theme)
     for (int i = 0; i < e->chestCount && i < MAX_CHESTS; ++i) {
         const Chest *c = &e->chests[i];
         int x = (int)view_x(c->pos.x), y = (int)c->pos.y;
-        if (c->opened || draw_chest(theme,0,x,y) || sprite(art->chestPath, x, y, 32, 24)) continue;
+        if (c->opened && c->openTimer >= .64f) continue;
+        int frame = c->opened ? 1+(int)fminf(2,fmaxf(0,c->openTimer/.16f)) : 0;
+        if (draw_chest(theme,frame,x,y) || sprite(art->chestPath, x, y, 32, 24)) continue;
         DrawRectangle(x, y, 32, 24, gold);
         DrawRectangle(x, y + 9, 32, 4, ink);
         DrawRectangle(x + 12, y + 7, 8, 10, WHITE);
@@ -331,6 +440,17 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
     entities(g, art, theme);
 
     // 核心目前以 (0,0) 初始化整群，尚未指定出生點。
+#ifdef HORDE_MAX_VISIBLE
+    // 組長分支已有逐隻座標與疊放規則，不在 Renderer 重算物理。
+    for (int i=0; i<h->count && i<HORDE_MAX_VISIBLE; ++i) {
+        const Zombie *z=&h->members[i];
+        int x=(int)view_x(z->pos.x), y=(int)z->pos.y;
+        if (x < -24 || x >= WIDTH) continue;
+        int frame=z->onGround ? run_frame(g->time,runFps,i*3) : -1;
+        if (!draw_variant(theme,"zombie",i%5+1,frame,art->zombiePath,x,y,24,32))
+            runner(x,y,2,true,g->time+i);
+    }
+#else
     float front = horde_front(g);
     bool initial = h->onGround && h->pos.x == 0 && h->pos.y == 0;
     int y = initial ? STREET - 32 : (int)h->pos.y;
@@ -342,8 +462,12 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
             runner(x, y, 2, true, g->time + i);
     }
 
+#endif
     DrawRectangle(0, 0, WIDTH, 56, ink);
-    DrawText(TextFormat("LEVEL %02d", g->currentLevel), 20, 16, 20, WHITE);
+    Color badge = theme==THEME_FINAL_EXAM ? RAYWHITE : theme==THEME_CHRISTMAS ? DARKGREEN : MAROON;
+    DrawRectangle(9,7,127,38,badge);
+    DrawRectangleLines(9,7,127,38,theme==THEME_FINAL_EXAM ? RED : gold);
+    DrawText(TextFormat("LEVEL %02d", g->currentLevel), 20, 16, 20, theme==THEME_FINAL_EXAM ? MAROON : WHITE);
     DrawText(TextFormat("HORDE %d", h->count), 147, 16, 20, lime);
     DrawText(TextFormat("COINS %d / %d", s->coins, s->targetScore), 310, 16, 20, gold);
     if (s->targetScore > 0) {
@@ -362,6 +486,7 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
 
 void renderer_init(int screenWidth, int screenHeight)
 {
+    camX = lastGameTime = 0;
     float scale = fminf((float)screenWidth/WIDTH, (float)screenHeight/HEIGHT);
     camera.zoom = scale > 0 ? scale : 1;
     camera.offset = (Vector2){(screenWidth - WIDTH*camera.zoom)/2,
@@ -386,13 +511,17 @@ void renderer_render_game(const Game *g)
     // 背景捲動距離直接等於攝影機位移，地面 1x、遠景 0.5x，確保與鏡頭同步。
     // g->time 由核心累加 dt，時間停止（暫停）時繪製相同一幀。
     bool scrolling = g->state == GAME_STATE_PLAYING && scenery(theme, camX);
+    if (scrolling) {
+        Texture2D scene = resource_load_texture(TextFormat("assets/%s/scroll/scene.png",theme_dir(theme)));
+        if (scene.width == 1440) scene_decor(theme,camX,g->time);
+    }
     if (!scrolling && !sprite(art->backgroundPath,0,0,WIDTH,HEIGHT) &&
         !sprite(TextFormat("assets/%s/bg.png",theme_dir(theme)),0,0,WIDTH,HEIGHT))
         skyline(palettes[theme]);
 
     switch (g->state) {
     case GAME_STATE_MENU:
-        menu();
+        menu(theme);
         break;
     case GAME_STATE_THEME_SELECT:
         theme_menu(theme);
@@ -404,6 +533,10 @@ void renderer_render_game(const Game *g)
     case GAME_STATE_GAME_OVER: {
         bool cleared = g->state == GAME_STATE_LEVEL_CLEAR;
         DrawRectangle(0, 0, WIDTH, HEIGHT, Fade(ink, 0.62f));
+        DrawRectangle(112,99,576,249,theme==THEME_FINAL_EXAM ? (Color){55,38,52,255} :
+                      theme==THEME_CHRISTMAS ? DARKGREEN : MAROON);
+        DrawRectangleLinesEx((Rectangle){119,106,562,235},3,gold);
+        centered(cleared ? "SPACE / CLICK   CONTINUE" : "SPACE / CLICK   MENU",400,298,18,gold);
         title(cleared ? "LEVEL CLEAR" : "GAME OVER", 135, 62, cleared ? lime : coral);
         centered(TextFormat("LEVEL %02d    /    COINS %d    /    HORDE %d",
                             g->currentLevel, g->score.coins, g->horde.count),
