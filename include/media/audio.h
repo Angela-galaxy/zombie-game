@@ -6,6 +6,12 @@
 #ifndef AUDIO_H
 #define AUDIO_H
 
+#include "theme.h"
+#include <stdbool.h>
+void audio_set_theme(ThemeType theme);
+void audio_update(void);
+void audio_set_paused(bool paused);
+
 typedef enum {
     SFX_JUMP = 0,   /* 跳躍 */
     SFX_EAT,        /* 吃人 */

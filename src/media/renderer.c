@@ -1,6 +1,9 @@
 #include "media/renderer.h"
 #include "media/resource_manager.h"
 #include <math.h>
+#include <string.h>
+#include "media/audio.h"
+#include "media/input.h"
 #include <stdio.h>
 
 // 使用 main.c 的 800 x 450 設計尺寸，等比例縮放。
@@ -15,6 +18,7 @@ static Camera2D camera;
 #define CAM_ANCHOR 0.35f   // 領頭殭屍停在畫面寬度的 35%
 #define CAM_SMOOTH 6.0f    // 跟隨平滑係數（每秒）
 static float camX = 0.0f;
+static float stableCameraX;
 static float lastGameTime = 0.0f;
 static const Color ink = {19, 20, 46, 255};
 static const Color lime = {180, 246, 86, 255};
@@ -115,6 +119,90 @@ static const char *theme_dir(ThemeType theme);
 static bool draw_variant(ThemeType theme, const char *kind, int id, int frame,
                          const char *fallback, int x, int y, int w, int h);
 
+Rectangle renderer_theme_card(ThemeType theme)
+{
+    if ((unsigned)theme >= NUM_THEMES) return (Rectangle){0};
+    return (Rectangle){36 + 248*(int)theme, 134, 232, 198};
+}
+
+Rectangle renderer_help_button(void) { return (Rectangle){478,385,218,48}; }
+Rectangle renderer_back_button(void) { return (Rectangle){598,394,178,40}; }
+
+static void button(Rectangle r, const char *label, Color face)
+{
+    DrawRectangleRec((Rectangle){r.x+4,r.y+5,r.width,r.height},BLACK);
+    DrawRectangleRec(r,face);
+    DrawRectangleLinesEx(r,2,WHITE);
+    centered(label,(int)(r.x+r.width/2),(int)(r.y+r.height/2-10),20,ink);
+}
+
+static void skill_icon(int i,int x,int y,Color color)
+{
+    // Each row encodes eight square pixels.
+    static const unsigned char rows[5][8] = {
+        {0x84,0xcc,0xfc,0xb7,0xff,0x70,0x3f,0x18},
+        {0x3c,0x7e,0xde,0xfe,0x7e,0x3c,0x18,0x10},
+        {0x00,0x1e,0x3f,0x73,0x60,0xf1,0xff,0x66},
+        {0x42,0x7e,0xff,0x99,0xff,0x3c,0xdb,0x66},
+        {0x18,0x3c,0x7e,0xff,0x55,0x18,0x24,0x42}
+    };
+    for (int r=0;r<8;r++) for (int c=0;c<8;c++)
+        if (rows[i][r] & (128>>c)) DrawRectangle(x+c*4,y+r*4,4,4,color);
+}
+
+void renderer_draw_help(ThemeType theme)
+{
+    if ((unsigned)theme >= NUM_THEMES) theme = THEME_CHRISTMAS;
+    static const char *const effects[] = {
+        "Hold to glide. L7+: bomb shield.",
+        "Rise automatically. Hold to dive.",
+        "Hold to keep wave. Blocks bombs.",
+        "Auto shield against bombs.",
+        "Auto: +1 zombie every 0.5s."
+    };
+    static const int unlock[] = {1,1,1,4,6};
+    const Color tint[] = {lime,coral,SKYBLUE,gold,(Color){204,159,255,255}};
+    DrawRectangle(0,0,800,450,ink);
+    DrawText("HOW TO PLAY",24,14,30,lime);
+    DrawText("SKILLS   /   UP TO 10 SEC",410,20,20,gold);
+    DrawRectangle(389,20,2,355,Fade(WHITE,.35f));
+    const char *controls[] = {"SPACE / LMB","HOLD","LEFT / RIGHT","P","ESC","F11"};
+    const char *actions[] = {"Jump","Skill control","Select theme","Pause / resume","Quit game","Full screen"};
+    for (int i=0;i<6;i++) {
+        DrawText(controls[i],24,58+i*26,20,gold);
+        DrawText(actions[i],196,58+i*26,20,WHITE);
+    }
+    const char *kinds[] = {"human","coin","bomb"};
+    const char *rules[] = {"Eat: +1 zombie, +5 pts","Coin: +10 pts","Bomb: lose 1 zombie","Chest: grab skill drop"};
+    for (int i=0;i<4;i++) {
+        int y=222+i*39;
+        if (i<3) draw_variant(theme,kinds[i],1,-1,NULL,32,y,24,i?24:32);
+        else sprite(theme_get(theme)->chestPath,28,y,32,24);
+        DrawText(rules[i],78,y+4,20,WHITE);
+    }
+    for (int i=0;i<5;i++) {
+        int y=56+i*65;
+        skill_icon(i,412,y+9,tint[i]);
+        DrawText(TextFormat("%s   LV %d",skills[i+1],unlock[i]),460,y,20,tint[i]);
+        DrawText(effects[i],460,y+27,18,WHITE);
+    }
+    DrawText("Clear LV 1-10: reach 100 x level points.",24,405,20,lime);
+    button(renderer_back_button(),"BACK TO MENU",gold);
+}
+
+void renderer_draw_tutorial(ThemeType theme)
+{
+    DrawRectangle(0,0,800,450,Fade(ink,.62f));
+    DrawRectangle(110,98,580,254,ink);
+    DrawRectangleLines(110,98,580,254,lime);
+    centered("YOUR FIRST RUN",400,120,32,lime);
+    draw_variant(theme,"zombie",1,2,NULL,154,185,54,72);
+    DrawText("SPACE / LEFT CLICK   Jump",238,177,20,WHITE);
+    DrawText("Eat people to grow your horde.",238,213,20,WHITE);
+    DrawText("Collect coins. Avoid bombs!",238,249,20,gold);
+    centered("SPACE / CLICK   CONTINUE",400,303,20,lime);
+}
+
 static void menu(ThemeType theme)
 {
     title("ZOMBIE", 46, 78, lime);
@@ -132,8 +220,8 @@ static void menu(ThemeType theme)
         DrawCircle(465 + i*38, y, 13, gold);
         DrawRectangle(463 + i*38, y - 7, 4, 14, ink);
     }
-    DrawRectangle(228, 389, 344, 42, lime);
-    centered("SPACE  /  LEFT CLICK", 400, 400, 20, ink);
+    button((Rectangle){104,385,352,48},"SPACE / LEFT CLICK   PLAY",lime);
+    button(renderer_help_button(),"HOLD H   GUIDE",gold);
 }
 
 // 主題圖示不依賴外部素材。
@@ -167,19 +255,29 @@ static void theme_icon(ThemeType theme, int x)
 
 static void theme_menu(ThemeType current)
 {
-    title("CHOOSE A THEME", 78, 48, WHITE);
-    DrawRectangle(96,359,608,44,Fade(ink,.94f));
-    centered("LEFT / RIGHT   SELECT     SPACE / CLICK   START",400,372,18,WHITE);
-    for (int i = 0; i < NUM_THEMES; ++i) {
-        int x = 400 + (2*i - NUM_THEMES + 1)*115;
-        bool selected = current == (ThemeType)i;
-        DrawRectangle(x - 105, 179, 210, 144, selected ? lime : ink);
-        DrawRectangleGradientV(x - 99, 185, 198, 91, palettes[i].sky, palettes[i].horizon);
-        const ThemeInfo *card = theme_get((ThemeType)i);
-        if (!card || !sprite(card->backgroundPath,x-99,185,198,91))
-            theme_icon((ThemeType)i, x);
-        centered(palettes[i].label, x, 290, 20, selected ? ink : WHITE);
+    DrawRectangle(0,0,800,450,Fade(ink,.58f));
+    title("CHOOSE A THEME",34,44,WHITE);
+    for (int i=0;i<NUM_THEMES;i++) {
+        ThemeType id=(ThemeType)i;
+        Rectangle r=renderer_theme_card(id);
+        int x=(int)r.x;
+        bool selected=current==id;
+        DrawRectangleRec(r,selected?lime:ink);
+        if (selected) {
+            centered("SELECTED",x+116,104,20,lime);
+            DrawRectangleLinesEx(r,3,WHITE);
+        }
+        if (!sprite(theme_get(id)->backgroundPath,x+8,142,216,122))
+            theme_icon(id,x+116);
+        DrawRectangle(x+8,229,216,49,Fade(ink,.76f));
+        draw_variant(id,"human",1,1,NULL,x+20,231,33,44);
+        draw_variant(id,"zombie",1,1,NULL,x+71,231,33,44);
+        draw_variant(id,"coin",1,-1,NULL,x+126,238,32,32);
+        draw_variant(id,"bomb",1,-1,NULL,x+175,236,34,34);
+        centered(palettes[i].label,x+116,294,20,selected?ink:WHITE);
     }
+    DrawRectangle(72,364,656,52,ink);
+    centered("LEFT / RIGHT   SELECT      SPACE   START SELECTED",400,380,20,WHITE);
 }
 
 // 從預設背景 assets/<主題>/bg.png 取得穩定的目錄字串，避免每幀解析路徑。
@@ -242,6 +340,60 @@ static void decor_star(int x,int y,int r,Color c)
 }
 
 // V4 的裝飾定位以 1440px 場景為準。使用遊戲時間，避免暫停仍在動。
+// Pixel lanterns follow the two strings painted into the 1440 px panorama.
+static void lantern(int x,int y,float phase)
+{
+    static const char *rows[]={
+        "    aaaaa    ","   bbbbbbb   ","  aeeccccea  "," aeeccdcceea ",
+        "aeecddbdcceea","aecddbbbcdcea","aecdddbddccea","aeccddbddccea",
+        "aeecddbddceea"," aeeccdcceea ","  aeeccccea  ","   bbbbbbb   ",
+        "    aaaaa    ","      b      ","     ece     ","     ece     ","     c c     "
+    };
+    const Color colors[]={{118,24,47,255},{255,224,94,255},{255,63,34,255},
+                          {255,143,37,255},{205,23,36,255}};
+    DrawCircleGradient((Vector2){x,y},19,Fade(ORANGE,.46f+.12f*sinf(phase)),BLANK);
+    for(int r=0;r<17;r++){
+        int sway=(int)roundf(r*.1f*sinf(phase));
+        for(int c=0;c<13;c++){
+            int k=rows[r][c]-'a';
+            if(k>=0) DrawPixel(x+c-6+sway,y+r-6,colors[k]);
+        }
+    }
+}
+
+static void festival(int base,float t)
+{
+    const int xs[]={771,792,812,833,856,878,900,919,1149,1169,1191,1212,1233};
+    const int ys[]={168,176,180,184,184,181,176,169,171,178,182,182,179};
+    for(int j=0;j<13;j++)
+        lantern(base+xs[j],ys[j],1.8f*t+.34f*j);
+    const int lamps[]={20,55,91,139,221,381,465,494,535,576,736,757,779,800,
+                       859,894,917,963,1017,1083,1153,1222,1268,1290};
+    for(int j=0;j<24;j++){
+        int x=base+lamps[j];
+        float pulse=.21f+.07f*sinf(t*2.1f+j);
+        DrawCircleGradient((Vector2){x,j<10?243:258},24,Fade(GOLD,pulse),BLANK);
+        DrawCircleGradient((Vector2){x,319},15,Fade(ORANGE,pulse*.48f),BLANK);
+    }
+    for(int j=0;j<5;j++){
+        float age=fmodf(t+j*1.39f,3.7f);
+        if(age>1.5f) continue;
+        int cx=base+105+289*j;
+        for(int k=0;k<32;k++){
+            float a=k*PI/16+.4f*j;
+            for(int trail=0;trail<4;trail++){
+                float u=age-trail*.036f;
+                if(u<0) continue;
+                float radius=(k%3?46:29)*(1-expf(-3*u));
+                int x=cx+roundf(cosf(a)*radius);
+                int y=100+roundf(sinf(a)*radius+17*u*u);
+                Color glow=Fade(j%2?PINK:gold,(1-age/1.5f)*(1-trail*.23f));
+                DrawRectangle(x,y,trail?1:2,trail?1:2,glow);
+            }
+        }
+    }
+}
+
 static void scene_decor(ThemeType theme, double distancePx, float t) {
     if(theme==THEME_FINAL_EXAM)DrawRectangle(0,0,800,370,Fade(DARKBLUE,.26));
     for(int base=-scroll_offset(distancePx*.5,1440);base<800;base+=1440){
@@ -263,20 +415,7 @@ static void scene_decor(ThemeType theme, double distancePx, float t) {
                 DrawCircle(base+916+u*24,217-u*75,3+9*u,Fade(WHITE,.42*(1-u)));
             }
         }else{
-            for(int j=0;j<7;j++){
-                int x=base+770+j*25,y=164+12*sin(j*PI/6);
-                DrawLine(x,y,x+3*sin(t*2+j),y+12,GOLD);
-                x+=3*sin(t*2+j);DrawEllipse(x,y+14,6,8,RED);DrawLine(x,y+20,x,y+26,GOLD);
-                DrawRectangle(base+744+j*22,248,10,19,Fade(GOLD,.32+.17*sin(t+j)));
-            }
-            for(int j=0;j<5;j++){
-                float u=fmod(t+j*2.79,3.41+j*.32);
-                if(u>1.2)continue;
-                for(int h=0;h<24;h++){
-                    float r=(j%2&&h%2?29:48+j*4)*sqrtf(u),a=h*PI/12;
-                    DrawCircle(base+108+j*287+cos(a)*r,88+sin(a)*r+22*u*u,2,Fade((Color[]){PINK,GOLD,SKYBLUE}[j%3],1-u/1.2));
-                }
-            }
+            festival(base,t);
         }
     }
     if(theme==THEME_FINAL_EXAM)for(int j=0;j<8;j++){
@@ -301,7 +440,11 @@ static void scene_decor(ThemeType theme, double distancePx, float t) {
         if(theme==THEME_CHRISTMAS){
             if(i%4)DrawCircle(x,y,1+i%2,Fade(WHITE,.7));
             else decor_star(x,i*43%132,2,Fade(WHITE,.54+.42*sin(t*2+i)));
-        }else if(theme==THEME_CHINESE_NEW_YEAR)DrawRectangle(x,y,2+i%3,4,Fade(GOLD,.69));
+        }else if(theme==THEME_CHINESE_NEW_YEAR){
+            int w=1+(int)(3*fabsf(sinf(3*t+i)));
+            DrawRectangle(x,y,w,5,Fade(RED,.72f));
+            DrawRectangle(x,y,w,1,Fade(gold,.85f));
+        }
         else{
             DrawRectanglePro((Rectangle){x,y,10,13},(Vector2){5,6},30*sin(i+t),Fade(WHITE,.65));
             if(i%4==0)DrawLine(x-3,y,x+3,y-2,RED);
@@ -315,19 +458,7 @@ static void scene_decor(ThemeType theme, double distancePx, float t) {
             int u=x-30-j*22;DrawEllipse(u,88,8,4,ink);DrawCircle(u-7,83,3,ink);
             DrawLine(u-7,84,u-10,77,ink);DrawLine(u,90,u+4,96,ink);
         }
-    }else if(theme==THEME_CHINESE_NEW_YEAR){
-        for(int j=0;j<19;j++)DrawCircle(x+j*6,216+9*sin(j*.5+t*4),j?5:9,Fade(ink,.76));
-        int y=216+9*sin(t*4);
-        DrawRectangle(x-16,y-2,16,7,ink);
-        DrawTriangle((Vector2){x-3,y-5},(Vector2){x+4,y-4},(Vector2){x+12,y-21},ink);
-        DrawLine(x-12,y+3,x-9,y+15,ink);
-        DrawLine(x-14,y,x-24,y-6,ink);
-        DrawCircle(x-4,y-2,2,GOLD);
-        for(int j=2;j<18;j+=3){
-            int v=216+9*sin(j*.5+t*4);
-            DrawTriangle((Vector2){x+j*6-4,v-2},(Vector2){x+j*6+4,v-2},(Vector2){x+j*6+4,v-11},ink);
-            DrawLine(x+j*6,v,x+j*6,v+16,ink);
-        }
+    // The old New Year silhouette is disabled; festival() uses the panorama instead.
     }
 }
 
@@ -389,6 +520,254 @@ static void update_camera(const Game *g)
     lastGameTime = g->time;
 }
 
+// V4 demo.c burst/update and studio.c pulse/motes, adapted to world space.
+// Fixed capacity and deterministic velocities keep game rand() untouched.
+enum { MOTES=192, BURST_SIZE=42 };
+typedef struct { float x,y,vx,vy,life; int style; } BlastParticle;
+typedef struct { float x,y,life; int loss; Rectangle contact; } Blast;
+static struct {
+    BlastParticle p[MOTES];
+    Blast hits[MAX_BOMBS], pending[MAX_BOMBS];
+    Bomb previous[MAX_BOMBS];
+    unsigned cursor, next;
+    int queued, seen, count, level;
+    ThemeType theme;
+    float time, shake, flash;
+} fx;
+
+void renderer_notify_bomb(float centerX,float centerY,int lost)
+{
+    if(fx.queued<MAX_BOMBS)
+        fx.pending[fx.queued++]=(Blast){centerX,centerY,.78f,lost>0?lost:0,{0,0,0,0}};
+}
+
+static void emit_blast(Blast hit,ThemeType theme)
+{
+    fx.hits[fx.next++%MAX_BOMBS]=hit;
+    fx.shake=.16f;
+    if(hit.loss) fx.flash=.32f;
+    for(int i=0;i<BURST_SIZE;i++){
+        float a=2*PI*i/BURST_SIZE;
+        float v=42+(i*53)%94;
+        float vx=v*cosf(a),vy=v*sinf(a)-42;
+        if(theme==THEME_CHRISTMAS){vx*=.6f;vy-=34;}
+        if(theme==THEME_CHINESE_NEW_YEAR)vx*=1.45f;
+        fx.p[fx.cursor++%MOTES]=(BlastParticle){hit.x,hit.y,vx,vy,.38f+.021f*(i%12),i%4};
+    }
+}
+
+static void advance_blasts(float dt)
+{
+    fx.shake=fmaxf(0,fx.shake-dt);
+    fx.flash=fmaxf(0,fx.flash-dt);
+    for(int i=0;i<MAX_BOMBS;i++) fx.hits[i].life=fmaxf(0,fx.hits[i].life-dt);
+    for(int i=0;i<MOTES;i++){
+        BlastParticle *p=&fx.p[i];
+        if(p->life<=0)continue;
+        p->life-=dt;
+        p->x+=p->vx*dt;
+        p->y+=p->vy*dt;
+        p->vy+=225*dt;
+    }
+}
+
+// Observe removal only inside the retained area. Explicit core events take
+// priority over snapshots, including a zero loss from an immune collision.
+static bool debugBoxes;
+
+// Mirrors the visible-member bounds in horde_get_rect without linking
+// the standalone media tests to the physics implementation.
+static Rectangle debug_group(const Horde *h,int removed)
+{
+    Rectangle box={0};
+    for(int i=0;i<HORDE_MAX_VISIBLE && i<h->count+removed;i++){
+        const Zombie *z=&h->members[i];
+        if(!z->alive && i<h->count)continue;
+        if(!box.width)box=(Rectangle){z->pos.x,z->pos.y,ZOMBIE_WIDTH,ZOMBIE_HEIGHT};
+        float right=fmaxf(box.x+box.width,z->pos.x+ZOMBIE_WIDTH);
+        float bottom=fmaxf(box.y+box.height,z->pos.y+ZOMBIE_HEIGHT);
+        box.x=fminf(box.x,z->pos.x);
+        box.y=fminf(box.y,z->pos.y);
+        box.width=right-box.x;
+        box.height=bottom-box.y;
+    }
+    return box;
+}
+
+static void outline_world(Rectangle r,Color tint,float thickness)
+{
+    r.x=view_x(r.x);
+    if(r.width>0 && r.height>0) DrawRectangleLinesEx(r,thickness,tint);
+}
+
+static void debug_bomb(float x,float y)
+{
+    outline_world((Rectangle){x,y,BOMB_WIDTH,BOMB_HEIGHT},RED,2);
+    // White dashes on the outside of the actual sprite destination.
+    int sx=(int)roundf(view_x(x)),sy=(int)roundf(y);
+    for(int d=0;d<24;d+=6){
+        DrawRectangle(sx+d,sy-1,3,1,WHITE);
+        DrawRectangle(sx+d,sy+24,3,1,WHITE);
+        DrawRectangle(sx-1,sy+d,1,3,WHITE);
+        DrawRectangle(sx+24,sy+d,1,3,WHITE);
+    }
+}
+
+static void debug_overlay(const Game *g)
+{
+    if(!debugBoxes)return;
+    const EntityManager *e=&g->entities;
+    const Horde *h=&g->horde;
+    for(int i=0;i<e->bombCount;i++)
+        if(!e->bombs[i].exploded)debug_bomb(e->bombs[i].pos.x,e->bombs[i].pos.y);
+    for(int i=0;i<e->coinCount;i++)
+        outline_world((Rectangle){e->coins[i].pos.x,e->coins[i].pos.y,COIN_WIDTH,COIN_HEIGHT},BLUE,2);
+    for(int i=0;i<e->pickupCount;i++)
+        outline_world((Rectangle){e->pickups[i].pos.x,e->pickups[i].pos.y,PICKUP_WIDTH,PICKUP_HEIGHT},BLUE,2);
+    for(int i=0;i<e->chestCount;i++)if(!e->chests[i].opened)
+        outline_world((Rectangle){e->chests[i].pos.x,e->chests[i].pos.y,CHEST_WIDTH,CHEST_HEIGHT},BLUE,2);
+    Rectangle group=debug_group(h,0);
+    outline_world(group,YELLOW,3);
+    for(int i=0;i<h->count && i<HORDE_MAX_VISIBLE;i++){
+        const Zombie *z=&h->members[i];
+        if(z->alive)outline_world((Rectangle){z->pos.x,z->pos.y,ZOMBIE_WIDTH,ZOMBIE_HEIGHT},GREEN,1);
+    }
+    DrawRectangle(0,56,800,28,Fade(ink,.94f));
+    const char *labels[]={"F3","BOMB","IMAGE","ZOMBIE","GROUP","ITEM","HIT*","FX"};
+    Color colors[]={WHITE,RED,WHITE,GREEN,YELLOW,SKYBLUE,MAGENTA,SKYBLUE};
+    for(int i=0;i<8;i++)DrawText(labels[i],12+i*99,62,16,colors[i]);
+    for(int i=0;i<MAX_BOMBS;i++){
+        Blast b=fx.hits[i];
+        if(b.life<=0)continue;
+        debug_bomb(b.x-BOMB_WIDTH/2,b.y-BOMB_HEIGHT/2);
+        Rectangle r=b.contact;
+        if(r.width>0 && r.height>0){
+            r.x=view_x(r.x);
+            DrawRectangleRec(r,Fade(MAGENTA,.75f));
+            DrawCircle((int)(r.x+r.width/2),(int)(r.y+r.height/2),3,MAGENTA);
+        }
+        int x=(int)roundf(view_x(b.x)),y=(int)roundf(b.y);
+        DrawRectangle(x-6,y-1,13,3,SKYBLUE);
+        DrawRectangle(x-1,y-6,3,13,SKYBLUE);
+        DrawRectangle(0,84,800,24,Fade(ink,.94f));
+        DrawText(TextFormat("* Reconstructed overlap %.1f x %.1f     FX world %.1f, %.1f",r.width,r.height,b.x,b.y),
+                 12,88,16,WHITE);
+    }
+}
+
+static void observe_bombs(const Game *g)
+{
+    if(g->state==GAME_STATE_PAUSED)return;
+    bool end=g->state==GAME_STATE_GAME_OVER||g->state==GAME_STATE_LEVEL_CLEAR;
+    if(!end && g->state!=GAME_STATE_PLAYING){
+        memset(&fx,0,sizeof fx);
+        return;
+    }
+    if(fx.level && (fx.level!=g->currentLevel || fx.theme!=g->currentTheme || g->time<fx.time))
+        memset(&fx,0,sizeof fx);
+    advance_blasts(end?GetFrameTime():g->time-fx.time);
+    const EntityManager *e=&g->entities;
+    if(!fx.queued){
+        int losses=fx.count-g->horde.count;
+        for(int i=0;i<fx.seen;i++){
+            Bomb b=fx.previous[i];
+            if(b.pos.x+BOMB_WIDTH<g->horde.pos.x-100)continue;
+            bool present=false;
+            for(int j=0;j<e->bombCount;j++)
+                if(e->bombs[j].pos.x==b.pos.x && e->bombs[j].pos.y==b.pos.y)
+                    present=true;
+            if(!present){
+                renderer_notify_bomb(b.pos.x+BOMB_WIDTH/2,b.pos.y+BOMB_HEIGHT/2,losses>0);
+                if(losses>0)losses--;
+            }
+        }
+    }
+    if(fx.queued){
+        // horde_shrink deactivates tail slots but preserves their positions
+        // until the next update. Capture overlap before those slots move.
+        int lost=0;
+        for(int i=0;i<fx.queued;i++) lost+=fx.pending[i].loss;
+        Rectangle before=debug_group(&g->horde,lost);
+        for(int i=0;i<fx.queued;i++){
+            Blast *b=&fx.pending[i];
+            Rectangle bomb={b->x-BOMB_WIDTH/2,b->y-BOMB_HEIGHT/2,BOMB_WIDTH,BOMB_HEIGHT};
+            b->contact=GetCollisionRec(before,bomb);
+            emit_blast(*b,g->currentTheme);
+        }
+    }
+    if(fx.queued)audio_play(SFX_BOMB);
+    fx.queued=0;
+    fx.level=g->currentLevel;
+    fx.theme=g->currentTheme;
+    fx.time=g->time;
+    fx.count=g->horde.count;
+    fx.seen=e->bombCount;
+    memcpy(fx.previous,e->bombs,sizeof fx.previous);
+}
+
+static void draw_blasts(ThemeType theme)
+{
+    for(int i=0;i<MOTES;i++){
+        BlastParticle p=fx.p[i];
+        if(p.life<=0)continue;
+        int x=(int)view_x(p.x),y=(int)p.y;
+        float a=fminf(1,p.life*4);
+        if(theme==THEME_FINAL_EXAM){
+            x+=5*sinf(13*p.life+i);
+            if(!p.style) DrawRectangle(x-2,y-2,4,4,Fade(ink,a));
+            else {
+                if(p.style!=1){
+                    DrawRectangle(x-4,y-5,9,11,Fade(RAYWHITE,.94f*a));
+                    DrawRectangle(x-3,y-4,6,1,Fade(DARKBLUE,a));
+                }
+                if(p.style!=2)for(int d=-3;d<=3;d++){
+                    DrawRectangle(x+d,y+d,2,2,Fade(RED,a));
+                    DrawRectangle(x-d,y+d,2,2,Fade(RED,a));
+                }
+            }
+        }else if(theme==THEME_CHRISTMAS){
+            x+=8*cosf(i+p.life*7);
+            if(p.style<2)DrawRectangle(x,y,4,4,Fade(p.style?RED:WHITE,a));
+            else if(p.style==2){
+                decor_star(x,y,5,Fade(WHITE,a));
+                for(int d=-3;d<=3;d++){
+                    DrawPixel(x+d,y+d,Fade(SKYBLUE,a));
+                    DrawPixel(x+d,y-d,Fade(SKYBLUE,a));
+                }
+            }else {
+                decor_star(x,y,5,Fade(gold,a));
+                DrawRectangle(x-1,y-1,3,3,Fade(WHITE,a));
+            }
+        }else if(!p.style){
+            DrawCircleGradient((Vector2){x,y},16,Fade(gold,.48f*a),BLANK);
+        }else if(p.style==1)DrawRectangle(x-2,y-4,5,9,Fade(RED,a));
+        else{
+            DrawLine(x,y,x-p.vx*.045f,y-p.vy*.045f,Fade(ORANGE,a));
+            decor_star(x,y,2,Fade(gold,a));
+        }
+    }
+    for(int i=0;i<MAX_BOMBS;i++){
+        Blast h=fx.hits[i];
+        if(h.life<=0)continue;
+        int x=(int)roundf(view_x(h.x)), y=(int)roundf(h.y);
+        float age=.78f-h.life;
+        if(age<.22f){
+            for(int k=0;k<24;k++){
+                float r=6+age*(k%2?150:190);
+                DrawRectangle(x+r*cosf(k*PI/12)-2,y+r*sinf(k*PI/12)-2,5,5,
+                    Fade(theme==THEME_CHRISTMAS?WHITE:gold,1-age/.22f));
+            }
+        }
+        if(h.loss){
+            const char *label=TextFormat("-%d",h.loss);
+            int top=y-49-(int)(age*61);
+            float a=fminf(1,h.life*5);
+            centered(label,x+2,top+2,28,Fade(ink,a));
+            centered(label,x,top,28,Fade(coral,a));
+        }
+    }
+}
+
 static void entities(const Game *g, const ThemeInfo *art, ThemeType theme)
 {
     const EntityManager *e = &g->entities;
@@ -402,19 +781,22 @@ static void entities(const Game *g, const ThemeInfo *art, ThemeType theme)
     for (int i = 0; i < e->coinCount && i < MAX_COINS; ++i) {
         const Coin *c = &e->coins[i];
         int x = (int)view_x(c->pos.x), y = (int)(c->pos.y + 3*sinf(c->bobTimer*4));
-        if (c->collected || draw_variant(theme,"coin",i%5+1,-1,art->coinPath, x, y, 20, 20)) continue;
+        if (c->collected) continue;
+        DrawCircle(x+10,y+10,13,Fade(ink,.55f));
+        if (draw_variant(theme,"coin",i%5+1,-1,art->coinPath, x, y, 20, 20)) continue;
         DrawCircle(x + 10, y + 10, 10, gold);
         DrawRectangle(x + 8, y + 4, 4, 12, ink);
     }
     for (int i = 0; i < e->bombCount && i < MAX_BOMBS; ++i) {
         const Bomb *b = &e->bombs[i];
         if (b->exploded) continue;
-        int x = (int)view_x(b->pos.x), y = (int)b->pos.y;
+        int x = (int)roundf(view_x(b->pos.x)), y = (int)roundf(b->pos.y);
         if (b->inAir) {
             DrawLine(x, y - 15, x + 12, y, WHITE);
             DrawLine(x + 24, y - 15, x + 12, y, WHITE);
             DrawRectangle(x - 3, y - 19, 30, 5, coral);
         }
+        DrawCircle(x+12,y+12,12,Fade(coral,.68f));
         if (draw_variant(theme,"bomb",i%5+1,-1,art->bombPath, x, y, 24, 24)) continue;
         DrawCircle(x + 12, y + 12, 12, coral);
         DrawCircle(x + 12, y + 12, 9, ink);
@@ -452,7 +834,12 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
         const Zombie *z=&h->members[i];
         int x=(int)view_x(z->pos.x), y=(int)z->pos.y;
         if (x < -24 || x >= WIDTH) continue;
+        if (i==0) {
+            DrawTriangle((Vector2){x+6,y-11},(Vector2){x+12,y-3},(Vector2){x+18,y-11},ink);
+            DrawTriangle((Vector2){x+8,y-10},(Vector2){x+12,y-5},(Vector2){x+16,y-10},lime);
+        }
         int frame=z->onGround ? run_frame(g->time,runFps,i*3) : -1;
+        if (i==0 && fx.flash>0 && ((int)(fx.flash*22)&1)) continue;
         if (!draw_variant(theme,"zombie",i%5+1,frame,art->zombiePath,x,y,24,32))
             runner(x,y,2,true,g->time+i);
     }
@@ -469,13 +856,16 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
     }
 
 #endif
+    draw_blasts(theme);
+    debug_overlay(g);
+    camX=stableCameraX;
     DrawRectangle(0, 0, WIDTH, 56, ink);
     Color badge = theme==THEME_FINAL_EXAM ? RAYWHITE : theme==THEME_CHRISTMAS ? DARKGREEN : MAROON;
     DrawRectangle(9,7,127,38,badge);
     DrawRectangleLines(9,7,127,38,theme==THEME_FINAL_EXAM ? RED : gold);
     DrawText(TextFormat("LEVEL %02d", g->currentLevel), 20, 16, 20, theme==THEME_FINAL_EXAM ? MAROON : WHITE);
-    DrawText(TextFormat("HORDE %d", h->count), 147, 16, 20, lime);
-    DrawText(TextFormat("COINS %d / %d", s->coins, s->targetScore), 310, 16, 20, gold);
+    DrawText(TextFormat("HORDE %d", h->count), 154, 14, 24, lime);
+    DrawText(TextFormat("SCORE %d / %d", s->coins, s->targetScore), 330, 14, 24, gold);
     if (s->targetScore > 0) {
         float ratio = fminf(1, fmaxf(0, (float)s->coins / s->targetScore));
         DrawRectangle(0, 52, (int)(WIDTH*ratio), 4, gold);
@@ -486,23 +876,29 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
         centered(TextFormat("%s   %.1f s", skill_name(h->currentSkill), h->skillTimer),
                  400, 402, 20, lime);
     } else {
-        centered("SPACE / CLICK   JUMP       HOLD   USE SKILL", 400, 402, 20, WHITE);
+        centered("SPACE / CLICK   JUMP      HOLD   SKILL      P   PAUSE", 400, 402, 20, WHITE);
     }
 }
 
 void renderer_init(int screenWidth, int screenHeight)
 {
+    debugBoxes=false;
     camX = lastGameTime = 0;
-    float scale = fminf((float)screenWidth/WIDTH, (float)screenHeight/HEIGHT);
-    camera.zoom = scale > 0 ? scale : 1;
-    camera.offset = (Vector2){(screenWidth - WIDTH*camera.zoom)/2,
-                              (screenHeight - HEIGHT*camera.zoom)/2};
+    memset(&fx,0,sizeof fx);
+    camera = input_viewport(screenWidth,screenHeight);
+    // A shortcut may start in a directory that has no project assets.
+    if (!FileExists("assets/christmas/bg.png") &&
+        FileExists(TextFormat("%sassets/christmas/bg.png",GetApplicationDirectory())))
+        ChangeDirectory(GetApplicationDirectory());
 }
 
 void renderer_begin_frame(void)
 {
     BeginDrawing();
     ClearBackground(ink);
+    camera = input_viewport(GetScreenWidth(),GetScreenHeight());
+    BeginScissorMode((int)camera.offset.x,(int)camera.offset.y,
+                     (int)roundf(WIDTH*camera.zoom),(int)roundf(HEIGHT*camera.zoom));
     BeginMode2D(camera);
 }
 
@@ -547,11 +943,12 @@ static void pause_panel(const Game *g, ThemeType theme)
         }
     }
     centered(palettes[theme].label, 400, 141, 20, edge);
-    centered("PAUSED", 400, 177, 54, text);
+    centered("PAUSED", 400, 172, 48, text);
+    centered("P   RESUME",400,223,18,text);
     DrawRectangle(256, 246, 288, 2, edge);
     centered(TextFormat("LEVEL %02d     HORDE %d", g->currentLevel, g->horde.count),
              400, 264, 18, text);
-    centered(TextFormat("COINS %d / %d", g->score.coins, g->score.targetScore),
+    centered(TextFormat("SCORE %d / %d", g->score.coins, g->score.targetScore),
              400, 294, 18, text);
 }
 
@@ -562,7 +959,10 @@ static void render_scene(const Game *g, bool paused)
     const ThemeInfo *art = theme_get(theme);
     static const ThemeInfo blank = {0};
     if (!art) art = &blank;
-    if (!paused) update_camera(g);
+    bool ending=g->state==GAME_STATE_GAME_OVER||g->state==GAME_STATE_LEVEL_CLEAR;
+    if (!paused && !ending) update_camera(g);
+    stableCameraX=camX;
+    if (!ending) camX+=roundf(2.5f*sinf(fx.shake*126)*fx.shake/.16f);
     // 背景捲動距離直接等於攝影機位移，地面 1x、遠景 0.5x，確保與鏡頭同步。
     // g->time 由核心累加 dt，時間停止（暫停）時繪製相同一幀。
     bool scrolling = (paused || g->state == GAME_STATE_PLAYING) && scenery(theme, camX);
@@ -573,6 +973,9 @@ static void render_scene(const Game *g, bool paused)
     if (!scrolling && !sprite(art->backgroundPath,0,0,WIDTH,HEIGHT))
         skyline(palettes[theme]);
 
+    if (theme==THEME_FINAL_EXAM)
+        DrawRectangle(0,0,WIDTH,STREET,Fade((Color){34,20,70,255},.36f));
+
     if (paused) {
         playing(g, art, theme);
         pause_panel(g, theme);
@@ -580,7 +983,11 @@ static void render_scene(const Game *g, bool paused)
     }
     switch (g->state) {
     case GAME_STATE_MENU:
-        menu(theme);
+        if (input_guide_held()) {
+            renderer_draw_help(theme);
+            button(renderer_back_button(),"RELEASE H",gold);
+        }
+        else menu(theme);
         break;
     case GAME_STATE_THEME_SELECT:
         theme_menu(theme);
@@ -601,9 +1008,11 @@ static void render_scene(const Game *g, bool paused)
         DrawRectangleLinesEx((Rectangle){119,106,562,235},3,gold);
         centered(cleared ? "SPACE / CLICK   CONTINUE" : "SPACE / CLICK   MENU",400,298,18,gold);
         title(cleared ? "LEVEL CLEAR" : "GAME OVER", 135, 62, cleared ? lime : coral);
-        centered(TextFormat("LEVEL %02d    /    COINS %d    /    HORDE %d",
+        centered(TextFormat("LEVEL %02d    /    SCORE %d    /    HORDE %d",
                             g->currentLevel, g->score.coins, g->horde.count),
                  400, 246, 22, WHITE);
+        draw_blasts(theme);
+        debug_overlay(g);
         break;
     }
     }
@@ -612,11 +1021,14 @@ static void render_scene(const Game *g, bool paused)
 void renderer_render_game(const Game *g)
 {
     /* 暫停接線（組長）：state 為 PAUSED 時，在遊戲場景上覆蓋暫停面板。 */
+    if(IsKeyPressed(KEY_F3))debugBoxes=!debugBoxes;
+    if(g) observe_bombs(g);
     render_scene(g, g != NULL && g->state == GAME_STATE_PAUSED);
 }
 
 void renderer_end_frame(void)
 {
     EndMode2D();
+    EndScissorMode();
     EndDrawing();
 }

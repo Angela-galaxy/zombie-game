@@ -32,6 +32,8 @@ static Sound test_sound(const char *path)
 #define SetMusicVolume(m,v) (levels[(m).frameCount] = (v))
 #define SetSoundVolume(s,v) (levels[(s).frameCount] = (v))
 #define PlayMusicStream(m) (++plays)
+#define PauseMusicStream(m) ((void)0)
+#define ResumeMusicStream(m) ((void)0)
 #define UpdateMusicStream(m) (++updates)
 #define StopMusicStream(m) ((void)0)
 #define PlaySound(s) (lastClip = (s).frameCount)
@@ -39,9 +41,7 @@ static Sound test_sound(const char *path)
 #define UnloadMusicStream(m) (++releases)
 #endif
 
-// 共用標頭尚待確認，先在此定義新增的入口。
-void audio_update(void);
-void audio_set_theme(ThemeType theme);
+// Volume controls.
 void audio_set_master_volume(float value);
 void audio_set_music_volume(float value);
 void audio_set_ambience_volume(float value);
@@ -68,6 +68,7 @@ static float masterVolume = 1.0f, sfxVolume = 0.8f;
 static Sound shared[SFX_COUNT], themed[SFX_COUNT];
 static int currentTheme = -1;
 static bool ready;
+static bool suspended;
 
 static bool active(void)
 {
@@ -131,6 +132,7 @@ static bool start_track(Track *track, const char *path, bool restart)
         if (restart) {
             StopMusicStream(track->stream);
             PlayMusicStream(track->stream);
+            if (suspended) PauseMusicStream(track->stream);
         }
         return true;
     }
@@ -149,12 +151,25 @@ static bool start_track(Track *track, const char *path, bool restart)
     track->path = copy;
     SetMusicVolume(next, track->volume);
     PlayMusicStream(next);
+    if (suspended) PauseMusicStream(next);
     return true;
+}
+
+void audio_set_paused(bool paused)
+{
+    if (!active() || suspended == paused) return;
+    suspended = paused;
+    Track *tracks[] = { &music, &ambience };
+    for (int i=0; i<2; ++i) {
+        if (!tracks[i]->path) continue;
+        if (paused) PauseMusicStream(tracks[i]->stream);
+        else ResumeMusicStream(tracks[i]->stream);
+    }
 }
 
 void audio_update(void)
 {
-    if (!active()) return;
+    if (!active() || suspended) return;
     if (music.path) UpdateMusicStream(music.stream);
     if (ambience.path) UpdateMusicStream(ambience.stream);
 }
@@ -229,6 +244,7 @@ void audio_stop_music(void)
 
 void audio_close(void)
 {
+    suspended = false;
     stop_track(&music);
     stop_track(&ambience);
     release_effects(themed);
