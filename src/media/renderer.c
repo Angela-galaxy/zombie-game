@@ -588,6 +588,10 @@ static void render_scene(const Game *g, bool paused)
     case GAME_STATE_PLAYING:
         playing(g, art, theme);
         break;
+    case GAME_STATE_PAUSED:
+        /* 暫停時 render_scene 已提前 return，不會走到這裡；
+           列出來只是讓 switch 涵蓋所有 GameState（-Wswitch）。 */
+        break;
     case GAME_STATE_LEVEL_CLEAR:
     case GAME_STATE_GAME_OVER: {
         bool cleared = g->state == GAME_STATE_LEVEL_CLEAR;
@@ -607,8 +611,8 @@ static void render_scene(const Game *g, bool paused)
 
 void renderer_render_game(const Game *g)
 {
-    // 現有 GameState 尚無暫停訊號。待組長確認後，在此傳入正式判斷式。
-    render_scene(g, false);
+    /* 暫停接線（組長）：state 為 PAUSED 時，在遊戲場景上覆蓋暫停面板。 */
+    render_scene(g, g != NULL && g->state == GAME_STATE_PAUSED);
 }
 
 void renderer_end_frame(void)

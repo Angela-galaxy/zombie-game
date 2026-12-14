@@ -13,6 +13,9 @@
 #define BOMB_WIDTH   24.0f   /* 炸彈碰撞盒寬（對齊 renderer 畫的 24x24） */
 #define BOMB_HEIGHT  24.0f   /* 炸彈碰撞盒高 */
 
+#define BOMB_WIDTH   24.0f   /* 炸彈碰撞盒寬（像素；對齊 renderer 畫的大小） */
+#define BOMB_HEIGHT  24.0f   /* 炸彈碰撞盒高 */
+
 typedef struct {
     Vector2D pos;       /* 位置 */
     bool     exploded;  /* 有沒有已爆炸（爆炸後不再判定碰撞） */

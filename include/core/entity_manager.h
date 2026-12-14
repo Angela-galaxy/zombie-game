@@ -41,12 +41,14 @@ void entity_manager_init(EntityManager* em);
 
 /* 生成物件（已達上限時不生成，回傳 false） */
 bool entity_manager_spawn_human(EntityManager* em, float x, float y);
+bool entity_manager_spawn_falling_human(EntityManager* em, float x, float y);
 bool entity_manager_spawn_coin(EntityManager* em, float x, float y, int value);
 bool entity_manager_spawn_bomb(EntityManager* em, float x, float y, bool inAir);
 bool entity_manager_spawn_chest(EntityManager* em, float x, float y);
 bool entity_manager_spawn_pickup(EntityManager* em, float x, float y, SkillType type);
 
-/* 回收：把標記為「已處理」且超出畫面的物件移除（game.c 每幀呼叫） */
-void entity_manager_update(EntityManager* em, float screenRight);
+/* 回收：移除「已被吃／已處理」或「掉到 leftEdgeX 左邊（飛出畫面）」的物件。
+ * leftEdgeX = 世界座標中畫面的左緣；game.c 每幀呼叫，避免陣列無限累積。 */
+void entity_manager_update(EntityManager* em, float leftEdgeX);
 
 #endif /* ENTITY_MANAGER_H */
