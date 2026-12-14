@@ -83,6 +83,16 @@ static bool handle_menu_state(Game* g, const InputState* in)
     }
 }
 
+/* 殭屍群事件 → 音效（跳躍、吃人、技能啟動）。
+ * 事件由 horde 累積，這裡每幀取出一次並播放對應音效。 */
+static void play_horde_sounds(Game* g)
+{
+    HordeEvents ev = horde_take_events(&g->horde);
+    if (ev.jumps > 0) audio_play(SFX_JUMP);
+    if (ev.eaten > 0) audio_play(SFX_EAT);
+    if (ev.skillStarted != SKILL_NONE) audio_play(SFX_SKILL);
+}
+
 int main(void)
 {
     InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Zombie Tsunami");
@@ -122,6 +132,7 @@ int main(void)
         if (!menuState) {
             game_handle_input(&game, input.jumpPressed, input.holdPressed);
             game_update(&game, dt);
+            play_horde_sounds(&game);   /* 跳躍／吃人／技能音效 */
         }
         audio_update();   /* 更新 BGM／環境音串流（取代 audio_ext_update） */
 

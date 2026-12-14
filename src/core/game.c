@@ -11,6 +11,11 @@
 #define COIN_VALUE   10        /* 每枚金幣的值（＝積分） */
 #define EAT_SCORE    5         /* 吃 1 個人給幾分 */
 
+/* 氣球技能：懸浮高度（殭屍頂端離地面幾像素）與升降速度 */
+#define BALLOON_FLOAT_HEIGHT  280.0f   /* 懸浮時殭屍腳底離地約 248 像素，高過所有空中炸彈（上方資訊列在 y < 56） */
+#define BALLOON_RISE_SPEED    130.0f   /* 往上飄的速度（像素/秒）：約 2 秒升到最高 */
+#define BALLOON_SINK_SPEED    160.0f   /* 按住時往下降的速度（像素/秒） */
+
 /* --- 碰撞盒小工具 --- */
 static Rect coin_rect(const Coin* c)     { Rect r = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };   return r; }
 static Rect bomb_rect(const Bomb* b)     { Rect r = { b->pos.x, b->pos.y, BOMB_WIDTH, BOMB_HEIGHT };   return r; }
@@ -114,13 +119,13 @@ static void spawn_ahead(Game* g)
 static void handle_collisions(Game* g)
 {
     if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
-    Rect hr = horde_get_rect(&g->horde);
+    /* 逐隻殭屍檢查碰撞（horde_overlaps）：依序跟跳時用整群大方框會「跳過了還是被炸」 */
     EntityManager* em = &g->entities;
 
     /* 金幣：碰到 → collected、分數 +value */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
-        if (!c->collected && physics_rect_overlap(hr, coin_rect(c))) {
+        if (!c->collected && horde_overlaps(&g->horde, coin_rect(c))) {
             c->collected = true;
             score_add(&g->score, c->value);
         }
@@ -129,7 +134,7 @@ static void handle_collisions(Game* g)
     /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1 */
     for (int i = 0; i < em->bombCount; i++) {
         Bomb* b = &em->bombs[i];
-        if (!b->exploded && physics_rect_overlap(hr, bomb_rect(b))) {
+        if (!b->exploded && horde_overlaps(&g->horde, bomb_rect(b))) {
             b->exploded = true;
             if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
         }
@@ -138,7 +143,7 @@ static void handle_collisions(Game* g)
     /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方） */
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
-        if (!c->opened && physics_rect_overlap(hr, chest_rect(c))) {
+        if (!c->opened && horde_overlaps(&g->horde, chest_rect(c))) {
             c->opened = true;
             c->openTimer = 0.0f;
             SkillType t = powerup_random_unlocked(g->currentLevel);
@@ -151,7 +156,7 @@ static void handle_collisions(Game* g)
     /* 技能道具：碰到 → 變身（啟動技能倒數） */
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
-        if (!p->collected && physics_rect_overlap(hr, pickup_rect(p))) {
+        if (!p->collected && horde_overlaps(&g->horde, pickup_rect(p))) {
             p->collected = true;
             const SkillInfo* info = powerup_get_info(p->type);
             horde_activate_skill(&g->horde, p->type,
@@ -193,14 +198,17 @@ static void apply_skill_effects(Game* g, float dt)
         /* 飄浮空中：慢慢升到固定高度懸浮；按住則下降。
          * 技能結束時 onGround 是 false → 靠重力自然落回地面 */
         {
-            float targetY = h->groundY - 170.0f;
+            float baseY = h->groundY - BALLOON_FLOAT_HEIGHT;
             int visible = horde_visible_count(h);
             for (int i = 0; i < visible; i++) {
                 Zombie* z = &h->members[i];
+                /* 上層殭屍懸浮得比下層高一點，疊放才不會在氣球形態時散掉 */
+                float targetY = baseY - (float)horde_slot_layer(i) * HORDE_STACK_RISE;
                 if (g->hold) {
-                    z->pos.y += 120.0f * dt;          /* 按住：下降 */
+                    z->pos.y += BALLOON_SINK_SPEED * dt;   /* 按住：下降 */
                 } else if (z->pos.y > targetY) {
-                    z->pos.y -= 40.0f * dt;           /* 慢慢上升 */
+                    z->pos.y -= BALLOON_RISE_SPEED * dt;   /* 往上飄 */
+                    if (z->pos.y < targetY) z->pos.y = targetY;
                 } else {
                     z->pos.y = targetY;               /* 懸浮在目標高度 */
                 }
@@ -290,6 +298,8 @@ void game_handle_input(Game* g, bool jump, bool hold)
 {
     if (g->state != GAME_STATE_PLAYING) return;
 
+    /* 按住 → 放開：還在上升的話變小跳（長按＝高跳、短按＝小跳） */
+    if (g->hold && !hold) horde_release_jump(&g->horde);
     g->hold = hold;   /* 記錄按住狀態（龍滑翔／氣球下降／海嘯維持浪高用） */
     if (jump) horde_jump(&g->horde);   /* 依序跟跳 */
 }

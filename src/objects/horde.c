@@ -1,6 +1,7 @@
 /* horde.c —— 殭屍群實作：移動、依序跟跳、吃人 +1 */
 #include "objects/horde.h"
 #include <stddef.h>
+#include <string.h>
 
 /* 目前有幾排 */
 static int column_count(const Horde* h)
@@ -41,6 +42,8 @@ static void sync_members(Horde* h)
                         z->onGround = false;
                     }
                     z->jumpDelay = below->jumpDelay;
+                    z->airTime   = below->airTime;
+                    z->jumpCutAt = below->jumpCutAt;
                 }
             }
         } else {
@@ -60,6 +63,8 @@ void horde_init(Horde* h)
     h->onGround = true;
     h->currentSkill = SKILL_NONE;
     h->skillTimer = 0.0f;
+    memset(&h->events, 0, sizeof(h->events));
+    h->events.skillStarted = SKILL_NONE;
 
     for (int i = 0; i < HORDE_MAX_VISIBLE; i++) {
         h->members[i].alive = false;
@@ -71,14 +76,17 @@ void horde_grow(Horde* h, int n)
 {
     if (n <= 0) return;
     h->count += n;              /* 吃人 +1、飛碟光柱 +1 */
+    h->events.grown += n;
     sync_members(h);
 }
 
 void horde_shrink(Horde* h, int n)
 {
     if (n <= 0) return;
+    if (n > h->count) n = h->count;
+    if (n == 0) return;
     h->count -= n;              /* 被炸 -1（從隊尾少掉） */
-    if (h->count < 0) h->count = 0;
+    h->events.shrunk += n;
     sync_members(h);
 }
 
@@ -86,6 +94,7 @@ bool horde_jump(Horde* h)
 {
     if (horde_is_empty(h)) return false;
     if (!h->members[0].onGround) return false;   /* 帶頭的在空中 → 不能跳 */
+    if (h->members[0].jumpDelay >= 0.0f) return false; /* 這次跳躍已經排好了 */
 
     /* 第 c 排落後帶頭的 c*spacing 像素，
      * 延遲 (c*spacing)/跑速 秒起跳 → 每排都在同一個 x 位置起跳；
@@ -96,11 +105,35 @@ bool horde_jump(Horde* h)
         float delay = (float)horde_slot_column(i) * spacing / HORDE_RUN_SPEED;
         zombie_queue_jump(&h->members[i], delay);
     }
+    h->events.jumps++;
     return true;
+}
+
+void horde_release_jump(Horde* h)
+{
+    if (horde_is_empty(h)) return;
+    const Zombie* lead = &h->members[0];
+
+    /* 帶頭的「起跳後第幾秒」放開：還沒起跳（排隊中）算 0 秒 */
+    float cutAt;
+    if (lead->jumpDelay >= 0.0f)                  cutAt = 0.0f;
+    else if (!lead->onGround && lead->vel.y < 0.0f) cutAt = lead->airTime;
+    else return;                                  /* 已在下降或站著 → 不影響 */
+
+    /* 每隻都在「自己起跳後的同一秒」變小跳 → 整群弧線一致 */
+    int visible = horde_visible_count(h);
+    for (int i = 0; i < visible; i++) {
+        zombie_set_jump_cut(&h->members[i], cutAt);
+    }
 }
 
 void horde_activate_skill(Horde* h, SkillType type, float duration)
 {
+    if (type == SKILL_NONE) {
+        if (h->currentSkill != SKILL_NONE) h->events.skillEnded = true;   /* 提前結束 */
+    } else {
+        h->events.skillStarted = type;
+    }
     h->currentSkill = type;
     h->skillTimer = duration;
 }
@@ -113,6 +146,7 @@ void horde_update(Horde* h, float dt)
         if (h->skillTimer <= 0.0f) {
             h->currentSkill = SKILL_NONE;
             h->skillTimer = 0.0f;
+            h->events.skillEnded = true;
         }
     }
 
@@ -130,6 +164,7 @@ void horde_update(Horde* h, float dt)
 
     /* 4. 群體的 y／著地狀態跟著帶頭的那隻 */
     if (visible > 0) {
+        if (!h->onGround && h->members[0].onGround) h->events.landings++;
         h->pos.y = h->members[0].pos.y;
         h->vel.y = h->members[0].vel.y;
         h->onGround = h->members[0].onGround;
@@ -154,6 +189,7 @@ int horde_eat_humans(Horde* h, Human* humans, int n)
             if (h->members[i].alive &&
                 physics_rect_overlap(zombie_get_rect(&h->members[i]), hr)) {
                 hu->eaten = true;
+                h->events.eaten++;
                 horde_grow(h, 1);      /* 吃 1 個人 → 殭屍 +1 */
                 eaten++;
                 break;
@@ -161,6 +197,26 @@ int horde_eat_humans(Horde* h, Human* humans, int n)
         }
     }
     return eaten;
+}
+
+bool horde_overlaps(const Horde* h, Rect r)
+{
+    int visible = horde_visible_count(h);
+    for (int i = 0; i < visible; i++) {
+        if (h->members[i].alive &&
+            physics_rect_overlap(zombie_get_rect(&h->members[i]), r)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+HordeEvents horde_take_events(Horde* h)
+{
+    HordeEvents e = h->events;
+    memset(&h->events, 0, sizeof(h->events));
+    h->events.skillStarted = SKILL_NONE;
+    return e;
 }
 
 Rect horde_get_rect(const Horde* h)
