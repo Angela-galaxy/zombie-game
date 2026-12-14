@@ -18,6 +18,7 @@ typedef enum {
     GAME_STATE_MENU = 0,        /* 主選單 */
     GAME_STATE_THEME_SELECT,    /* 選風格（或隨機） */
     GAME_STATE_PLAYING,         /* 遊戲中 */
+    GAME_STATE_PAUSED,          /* 暫停中（場景凍結，覆蓋暫停面板） */
     GAME_STATE_LEVEL_CLEAR,     /* 過關畫面 */
     GAME_STATE_GAME_OVER        /* 結束畫面 */
 } GameState;

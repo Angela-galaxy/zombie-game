@@ -1,27 +1,28 @@
-/* theme.c —— 風格資料表（★ 由風格負責人填寫）
- *
- * 這個檔案預留給風格負責人（開 feature/theme 分支）：
- *   1. 填下面的 THEME_TABLE（三個風格的外觀資料）
- *   2. 實作 theme_get()
- *   3. 圖檔路徑可先填 NULL（渲染器會先用色塊代替）
- *
- * 風格與邏輯分離：這裡只放「長什麼樣」，遊戲邏輯完全不用動。
- */
-#include <stddef.h>
+﻿/* 三主題的預設圖。變體、地面與音訊共用背景圖所在的資源目錄。 */
 #include "theme.h"
 
-/* TODO(風格負責人)：填入三個風格的資料表，例如：
- *
- * const ThemeInfo THEME_TABLE[NUM_THEMES] = {
- *     { THEME_CHRISTMAS,      "聖誕節",   "assets/christmas/bg.png", ... },
- *     { THEME_CHINESE_NEW_YEAR, "中國新年", "assets/cny/bg.png",     ... },
- *     { THEME_FINAL_EXAM,     "期末考",   "assets/exam/bg.png",      ... },
- * };
- */
+#define THEME_ENTRY(id, label, root) [id] = { \
+    .type = id, .name = label, \
+    .backgroundPath = root "/bg.png", \
+    .zombiePath = root "/zombie/zombie_01.png", \
+    .humanPath = root "/human/human_01.png", \
+    .coinPath = root "/coin/coin_01.png", \
+    .bombPath = root "/bomb/bomb_01.png", \
+    .chestPath = root "/animation/chest/open_00.png" \
+}
 
-const ThemeInfo* theme_get(ThemeType type)
+static const ThemeInfo THEME_TABLE[] = {
+    THEME_ENTRY(THEME_CHRISTMAS, "聖誕節", "assets/christmas"),
+    THEME_ENTRY(THEME_CHINESE_NEW_YEAR, "過年", "assets/cny"),
+    THEME_ENTRY(THEME_FINAL_EXAM, "期末考", "assets/exam")
+};
+#undef THEME_ENTRY
+
+_Static_assert(sizeof THEME_TABLE / sizeof THEME_TABLE[0] == NUM_THEMES,
+               "Update THEME_TABLE when adding a theme");
+
+const ThemeInfo *theme_get(ThemeType type)
 {
-    (void)type;
-    /* TODO(風格負責人)：回傳對應風格資料（找不到回傳 NULL） */
-    return NULL;
+    if ((unsigned)type >= NUM_THEMES || !THEME_TABLE[type].backgroundPath) return NULL;
+    return &THEME_TABLE[type];
 }

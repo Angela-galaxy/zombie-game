@@ -4,6 +4,7 @@
  *
  * 狀態機（★ 組長負責的流程邏輯）：
  *   MENU →（按空白）→ THEME_SELECT →（按空白）→ PLAYING
+ *   PLAYING ⇄ PAUSED（按 P 暫停／繼續）
  *   PLAYING → 積分達標 → LEVEL_CLEAR →（按空白）→ 下一關 THEME_SELECT
  *   PLAYING → 全滅 → GAME_OVER →（按空白）→ MENU
  */
@@ -14,6 +15,11 @@
 #include "media/audio_ext.h"
 #include "media/input.h"
 #include "media/resource_manager.h"
+
+/* 組員 C 的 audio.c 有提供這兩個函式，但 audio.h 尚未宣告。
+ * 先在此自行宣告以便呼叫；等 C 更新 audio.h 後可移除這一段。 */
+void audio_set_theme(ThemeType theme);
+void audio_update(void);
 
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 450
@@ -56,7 +62,22 @@ static bool handle_menu_state(Game* g, const InputState* in)
         }
         return true;
 
+    case GAME_STATE_PAUSED:
+        /* 按 P 繼續；這一幀不跑 game_update（物理凍結） */
+        if (IsKeyPressed(KEY_P)) {
+            g->state = GAME_STATE_PLAYING;
+        }
+        return true;
+
     case GAME_STATE_PLAYING:
+        /* 按 P 暫停。ESC 已被 input.c 佔用為「離開遊戲」，
+         * 所以暫停鍵用 P，避免兩個功能打架。 */
+        if (IsKeyPressed(KEY_P)) {
+            g->state = GAME_STATE_PAUSED;
+            return true;   /* 這一幀已進入暫停，不跑遊戲更新 */
+        }
+        return false;
+
     default:
         return false;
     }
@@ -75,6 +96,12 @@ int main(void)
     Game game;
     game_init(&game);
 
+    /* BGM：跟隨目前主題（組員 C 的 audio 模組）。
+     * appliedTheme 記錄已套用的主題，避免每幀重複呼叫、
+     * 導致同一首音樂一直從頭播放。 */
+    ThemeType appliedTheme = game.currentTheme;
+    audio_set_theme(appliedTheme);
+
     InputState input;
     input_init();
 
@@ -86,11 +113,17 @@ int main(void)
 
         bool menuState = handle_menu_state(&game, &input);
 
+        /* 主題改變（例如在選風格畫面切換）→ 換 BGM／環境音 */
+        if (game.currentTheme != appliedTheme) {
+            appliedTheme = game.currentTheme;
+            audio_set_theme(appliedTheme);
+        }
+
         if (!menuState) {
             game_handle_input(&game, input.jumpPressed, input.holdPressed);
             game_update(&game, dt);
         }
-        audio_ext_update();
+        audio_update();   /* 更新 BGM／環境音串流（取代 audio_ext_update） */
 
         renderer_begin_frame();
         renderer_render_game(&game);
