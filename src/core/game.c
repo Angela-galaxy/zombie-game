@@ -114,13 +114,12 @@ static void spawn_ahead(Game* g)
 static void handle_collisions(Game* g)
 {
     if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
-    Rect hr = horde_get_rect(&g->horde);
     EntityManager* em = &g->entities;
 
     /* 金幣：碰到 → collected、分數 +value */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
-        if (!c->collected && physics_rect_overlap(hr, coin_rect(c))) {
+        if (!c->collected && horde_overlaps_rect(&g->horde, coin_rect(c))) {
             c->collected = true;
             score_add(&g->score, c->value);
         }
@@ -129,7 +128,7 @@ static void handle_collisions(Game* g)
     /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1 */
     for (int i = 0; i < em->bombCount; i++) {
         Bomb* b = &em->bombs[i];
-        if (!b->exploded && physics_rect_overlap(hr, bomb_rect(b))) {
+        if (!b->exploded && horde_overlaps_rect(&g->horde, bomb_rect(b))) {
             b->exploded = true;
             if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
         }
@@ -138,7 +137,7 @@ static void handle_collisions(Game* g)
     /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方） */
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
-        if (!c->opened && physics_rect_overlap(hr, chest_rect(c))) {
+        if (!c->opened && horde_overlaps_rect(&g->horde, chest_rect(c))) {
             c->opened = true;
             c->openTimer = 0.0f;
             SkillType t = powerup_random_unlocked(g->currentLevel);
@@ -151,7 +150,7 @@ static void handle_collisions(Game* g)
     /* 技能道具：碰到 → 變身（啟動技能倒數） */
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
-        if (!p->collected && physics_rect_overlap(hr, pickup_rect(p))) {
+        if (!p->collected && horde_overlaps_rect(&g->horde, pickup_rect(p))) {
             p->collected = true;
             const SkillInfo* info = powerup_get_info(p->type);
             horde_activate_skill(&g->horde, p->type,
@@ -190,24 +189,9 @@ static void apply_skill_effects(Game* g, float dt)
         break;
 
     case SKILL_BALLOON:
-        /* 飄浮空中：慢慢升到固定高度懸浮；按住則下降。
-         * 技能結束時 onGround 是 false → 靠重力自然落回地面 */
-        {
-            float targetY = h->groundY - 170.0f;
-            int visible = horde_visible_count(h);
-            for (int i = 0; i < visible; i++) {
-                Zombie* z = &h->members[i];
-                if (g->hold) {
-                    z->pos.y += 120.0f * dt;          /* 按住：下降 */
-                } else if (z->pos.y > targetY) {
-                    z->pos.y -= 40.0f * dt;           /* 慢慢上升 */
-                } else {
-                    z->pos.y = targetY;               /* 懸浮在目標高度 */
-                }
-                z->vel.y = 0.0f;
-                z->onGround = false;
-            }
-        }
+        /* 飄浮空中：快速升到懸浮高度＋搖擺；按住則下降。
+         * 行為本體在 horde_balloon_update()（objects 範圍） */
+        horde_balloon_update(h, dt, g->hold);
         break;
 
     case SKILL_TSUNAMI:

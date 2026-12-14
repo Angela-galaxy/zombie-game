@@ -1,6 +1,7 @@
 /* horde.c —— 殭屍群實作：移動、依序跟跳、吃人 +1 */
 #include "objects/horde.h"
 #include <stddef.h>
+#include <math.h>
 
 /* 目前有幾排 */
 static int column_count(const Horde* h)
@@ -105,6 +106,29 @@ void horde_activate_skill(Horde* h, SkillType type, float duration)
     h->skillTimer = duration;
 }
 
+void horde_balloon_update(Horde* h, float dt, bool hold)
+{
+    if (h->currentSkill != SKILL_BALLOON) return;
+    if (horde_is_empty(h)) return;
+
+    float targetY = h->groundY - BALLOON_FLOAT_HEIGHT;
+    int visible = horde_visible_count(h);
+    for (int i = 0; i < visible; i++) {
+        Zombie* z = &h->members[i];
+        if (hold) {
+            z->pos.y += BALLOON_FALL_SPEED * dt;   /* 按住：下降（落地由重力系統接手） */
+        } else if (z->pos.y > targetY) {
+            z->pos.y -= BALLOON_RISE_SPEED * dt;   /* 快速上升到懸浮高度 */
+        } else {
+            /* 懸浮在目標高度＋正弦波上下搖擺（用 skillTimer 當相位，不加新欄位） */
+            float phase = h->skillTimer * BALLOON_BOB_FREQ * 2.0f * 3.14159265f;
+            z->pos.y = targetY + BALLOON_BOB_AMP * sinf(phase);
+        }
+        z->vel.y = 0.0f;      /* 技能期間不受重力；結束時靠重力自然落下 */
+        z->onGround = false;
+    }
+}
+
 void horde_update(Horde* h, float dt)
 {
     /* 1. 技能倒數：時間到自動變回一般形態 */
@@ -189,6 +213,23 @@ Rect horde_get_rect(const Horde* h)
     r.w = right - left;
     r.h = bottom - top;
     return r;
+}
+
+bool horde_overlaps_rect(const Horde* h, Rect r)
+{
+    if (horde_is_empty(h)) return false;
+
+    /* 粗筛：整群包絡框不重疊就快速排除 */
+    if (!physics_rect_overlap(horde_get_rect(h), r)) return false;
+
+    /* 細查：逐隻 AABB，跳起來的殭屍不會碰到地上的物件 */
+    int visible = horde_visible_count(h);
+    for (int i = 0; i < visible; i++) {
+        const Zombie* z = &h->members[i];
+        if (!z->alive) continue;
+        if (physics_rect_overlap(zombie_get_rect(z), r)) return true;
+    }
+    return false;
 }
 
 int horde_visible_count(const Horde* h)

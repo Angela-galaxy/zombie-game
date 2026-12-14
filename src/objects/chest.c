@@ -15,7 +15,7 @@ SkillType chest_check(Chest* c, const Horde* h, int playerLevel)
     if (c->opened || horde_is_empty(h)) return SKILL_NONE;
 
     Rect cr = { c->pos.x, c->pos.y, CHEST_WIDTH, CHEST_HEIGHT };
-    if (!physics_rect_overlap(cr, horde_get_rect(h))) return SKILL_NONE;
+    if (!horde_overlaps_rect(h, cr)) return SKILL_NONE;
 
     c->opened = true;
     c->openTimer = 0.0f;
