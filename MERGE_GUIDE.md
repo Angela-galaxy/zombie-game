@@ -1,101 +1,57 @@
-# 組員 C 第二階段整合指南
+# 組員 C 最終整合指南
 
-交付分支為 `feature/media-improvement`。比對基準為 `origin/main` 的 `5c7b970`。本指南取代第一階段關於另加 PAUSED、再合入舊媒體分支、切換到 audio_ext 播放器的建議。驗收結果和物理分析見 [改善報告](MEDIA_IMPROVEMENT_REPORT.md)。
+[feature/media-improvement](https://github.com/Angela-galaxy/zombie-game/tree/feature/media-improvement) 保留基底 `11ea4858e0d08403b4e948b9342cbb472ea09f0a`。音訊與授權提交為 [ee74df6](https://github.com/Angela-galaxy/zombie-game/commit/ee74df63e3ed4b889ab2d069632f74e1f5a2573a)，程式交付基準為 [dc9a5f0](https://github.com/Angela-galaxy/zombie-game/commit/dc9a5f0a15dd24a739f6767f6c59f7e8cf1dbdea)。文件提交在其後，最新提交可由 `git ls-remote --heads origin refs/heads/feature/media-improvement` 核對。
 
-## 組長整合順序
+## 整合順序
 
-1. 先更新遠端參照。交付前 main 與 feature/human-spawn 同在基準，當時所有遠端分支皆為其祖先。無需再次合併 feature/media、feature/audio-ext 或其他舊分支。若基準已前進，請先檢查下面的差異，尤其是新輸入、事件和主迴圈。
-2. 在小組整合分支評審本次八個檔案。三組媒體標頭與實作應一起導入。保留組長的 main.c、A/B 的核心和碰撞、現有 theme.c、resource_manager 及 Makefile。資源目錄沿用 assets/christmas、assets/cny、assets/exam，各主題的 bg.png 路徑由 theme_get 提供，無效值回傳 NULL。
-3. 先重編並驗收原本的鍵盤路線，再接下列選單、音訊和事件。最後由組長與 B 決定群體碰撞規則，重新驗證免疫、落地和全滅。每個階段都從正式選單操作。
+1. 先 fetch 並核對組長整合基底。本輪 origin/main 及 feature/human-spawn 同為 5c7b970，已包含 feature/media 916afc1 及 feature/audio-ext ebc842a 的歷史。請在組長的整合分支作業，保留正式 main.c、Makefile、theme.c、關卡與分數規則。
+2. A 的 feature/horde a591e3a 和 B 的 feature/objects aabed3c 都改了 game.c、horde 的碰撞及氣球行為。請先選定一套逐隻判定。驗收用 A 的 horde_overlaps 與 HordeEvents。若選 B 的 horde_overlaps_rect，需另外提供等效事件，不能假設有 A 的結構。修改 Horde 後必須整套重編。
+3. 引入 C 分支，保留 11ea485 的視窗、輸入及 F3。從 main 整合請包含祖先 11ea485；若已有該提交，依序接音訊、Renderer 和文件。不要引入本機測試主迴圈。保留 C 的 renderer、audio、resource_manager 成對的 .c/.h 與 15 WAV。需要 currentSkill、skillTimer、members、waveHeight、ufoTimer、hold、currentTheme、currentLevel 和遊戲時鐘，名稱改動時一併核對。
+4. 依下節接線後在 MSYS2 UCRT64 執行 `make -B`，從專案根目錄跑 `./zombie.exe`。再驗收主選單、五技能、三主題、暫停、全螢幕、音量與全滅。測試結果及分工見 [品質報告](FINAL_GAME_QUALITY_REPORT.md)。
 
-```sh
-git fetch origin
-git log --left-right --oneline origin/main...origin/feature/media-improvement
-git diff --stat origin/main...origin/feature/media-improvement
-# 以下於已含本次變更的整合工作區，使用 MSYS2 UCRT64
-make -B
-./zombie.exe
-```
+## 選單與輸入
 
-## 目前已接線
-
-- main.c 呼叫 input_init 後得到 1280×720 可調視窗，邏輯座標仍是 800×450。F11 無邊框全螢幕由 Input 處理，F3 由 Renderer 處理，啟動預設關閉。請勿額外套一層縮放或重複切換。
-- 每幀只執行一次 input_update。快速按放使用 GetKeyPressed 佇列補足，持續按住使用 IsKeyDown。其他模組若需要佇列請先協調集中分派。input_pointer() 回傳邏輯位置，input_clicked(Rectangle) 使用該座標測左鍵。
-- 保留既有 game_init 後及主題變更時的 audio_set_theme 和每幀一次 audio_update。裝置仍由主程式開關，請勿再開第二套背景音樂。結束時保留 resource_unload_all、audio_ext_close、audio_close，再關裝置和視窗。
-- P 已切遊戲暫停畫面。按住 H 顯示指南。主題卡片已有預覽，左右鍵選擇、空白確認。以下是尚待組長採用的範例，沒有直接改動主程式。
-
-## 選單和首次提示
-
-src/main.c:32–49 的左鍵目前會確認既有選項。建議在 THEME_SELECT 原本的 jumpPressed 前插入下段。點卡只選取，仍走主迴圈原有的音樂同步。
+正式 main.c 原有選單、P 與關卡流程保留。每幀只呼叫一次 input_update。H 長按預覽已可用。要支援點擊與 H 開關，用下列範例取代直接呼叫 handle_menu_state 的那行。help 旗標放在迴圈外。消耗返回鍵、說明點擊、主題確認，避免同次按鍵也跳躍。
 
 ```c
-for (int i = 0; i < NUM_THEMES; ++i) {
-    ThemeType id = (ThemeType)i;
-    if (input_clicked(renderer_theme_card(id))) {
-        g->currentTheme = id;
-        return true;
-    }
-}
-```
-
-第 46–48 行呼叫 game_start_level 後建議 return true，避免第 123 行將同一次確認當成起跳。若想只在首次開始顯示提示，可用下列主迴圈範例取代直接呼叫 handle_menu_state 的那一行。旗標放在迴圈外，首次提示以每次啟動一次示範，是否跨次保存由組長決定。
-
-```c
-// while 前
-bool help = false, tutorial = false, firstRun = true;
-
-// 每幀 input_update 及退出檢查後
+// while 前定義 bool help = false;
 bool menuState = true;
-if (help) {
-    if (input_clicked(renderer_back_button())) help = false;
-} else if (tutorial) {
-    if (input.jumpPressed) {
-        tutorial = false;
-        firstRun = false;
-    }
-} else if (game.state == GAME_STATE_MENU && input_clicked(renderer_help_button())) {
-    help = true;
-} else {
+bool toggle = game.state == GAME_STATE_MENU &&
+    (IsKeyPressed(KEY_H) || input_clicked(help ? renderer_back_button()
+                                               : renderer_help_button()));
+if (toggle) help = !help;
+if (!toggle && !help) {
     GameState prior = game.state;
     menuState = handle_menu_state(&game, &input);
-    if (prior == GAME_STATE_THEME_SELECT && game.state == GAME_STATE_PLAYING) {
+    if (prior == GAME_STATE_THEME_SELECT && game.state == GAME_STATE_PLAYING)
         menuState = true;
-        tutorial = firstRun;
-    }
 }
-// 保留原來的主題同步、if (!menuState) 更新及音訊處理。
-// 以下取代原本的繪製段。
+// 保留原主題、更新及音訊流程，最後使用下面的繪製段
 renderer_begin_frame();
-renderer_render_game(&game);
 if (help) renderer_draw_help(game.currentTheme);
-if (tutorial) renderer_draw_tutorial(game.currentTheme);
+else renderer_render_game(&game);
 renderer_end_frame();
 ```
 
-## 音訊與碰撞事件
+若需點卡選主題，在 THEME_SELECT 的 jumpPressed 之前依序檢查 input_clicked(renderer_theme_card(id))，更新 currentTheme 後回傳 true。首次教學如採用 renderer_draw_tutorial(theme)，另由組長持有顯示旗標，避免同一按鍵繼續更新。滑鼠由 input_pointer 換算到 800×450，不能二次縮放。F11 由 Input 處理。F6、數字換技、B、T 屬本機驗收工具。
 
-src/main.c:19–22 的 audio_set_theme、audio_update 前置宣告可移除，include/media/audio.h 已宣告。在第 126 行 audio_update() 之前加入下行，P 才會同步暫停兩條串流。重複呼叫安全，恢復會延續進度。
+## 事件與音訊
 
-```c
-audio_set_paused(game.state == GAME_STATE_PAUSED);
-```
+主題變動時才呼叫 audio_set_theme。處理 P 後、更新前執行 audio_set_paused(game.state == GAME_STATE_PAUSED)，並保留每幀 audio_update()。同一主題不重開串流，不要再啟用第二套 audio_ext 播放路徑。結束前依序 resource_unload_all、audio_ext_close、audio_close，再關裝置與視窗。
 
-跳躍成功、吃人、收幣、開箱、撿技能時，由組長將一次性事件對應到 SFX_JUMP、SFX_EAT、SFX_COIN、SFX_CHEST、SFX_SKILL。只在事件成立時呼叫，例如收幣時 audio_play(SFX_COIN)。不要在每幀按住時觸發。若沿用 audio_ext_play_event 轉送，同一事件只選一條路徑。
-
-炸彈目前有快照備援。src/core/game.c:132–134 在扣員前後保存數量與炸彈座標，於 279 行回收前複製純數值，勿保留 Bomb 指標。建議核心只回報資料，主迴圈在 game_update 後、renderer_render_game 前逐筆轉送。以下參數是組長待提供的事件資料，座標為炸彈左上角。
+以下用 A 的事件示範。把它放在實際執行 game_update 之後、renderer_render_game 之前，取代 A 的 play_horde_sounds。不要取兩次事件。以下物件計數、每顆炸彈欄位和新增槽位是**待組長與 A、B 提供的資料**，不能原封貼到未接線的 main。
 
 ```c
-static void forward_bomb(float x, float y, int before, int after)
-{
-    renderer_notify_bomb(x + BOMB_WIDTH / 2, y + BOMB_HEIGHT / 2,
-                         before > after ? before - after : 0);
-}
+HordeEvents ev = horde_take_events(&game.horde);
+if (ev.jumps) audio_play(SFX_JUMP);
+if (ev.eaten) audio_play(SFX_EAT);
+if (coinsCollected) audio_play(SFX_COIN);
+if (chestsOpened) audio_play(SFX_CHEST);
+// 每次實際更新呼叫一次。無增員為 -1，無防護為 false。
+renderer_skill_events(ufoNewSlot, anyBombBlocked, ev.skillStarted);
 ```
 
-每幀最多 MAX_BOMBS 筆，含免疫事件。每幀若有明確通知就不使用快照推算，因此要送齊該幀全部炸彈。媒體層會播放 SFX_BOMB，勿重播或預扣鏡頭偏移。
-
-## B 與組長的碰撞驗收
-
-src/core/game.c:117、132–134 使用 src/objects/horde.c:166–191 的整群矩形。三主題實測 20 隻依序跳，單隻命中數為零仍減員。參照 horde.c:149–155，先以群體框快速排除，再逐隻檢查 alive 與 zombie_get_rect，任一命中後只引爆一次，保留技能免疫。這是規則變更建議，須由負責人確認。
-
-驗收時開 F3，比對黃框和綠框之間的空區、紅框與白色圖片邊界、藍色道具、洋紅交集和淺藍十字。再測 1、6、20、40 隻，三主題、暫停、F11、重開關卡及全滅。F3 的交集目前是重建結果，核心只回傳布林重疊判斷。
+- A 在飛碟 horde_grow 真正增加時保存增加前的數量為零起算 slot。吃人增員不應送光束。隊伍超過 40 時不畫虛構落點。單幀多次啟動目前只表示最後一個狀態。
+- B、組長在回收前保存金幣、首次開箱及每顆炸彈的事件。在縮隊前記下實際碰撞成員和世界矩形交集。用扣除前後數量差取得 lost，免疫以核心該次判定為準。對每顆呼叫 `renderer_bomb_contact(cx, cy, lost, hit)`，cx、cy 為世界中心，hit 是 Raylib Rectangle；核心 Rect 需按 x、y、w、h 轉換。不要扣鏡頭偏移或加震動。只有中心可用時保留 renderer_notify_bomb(cx,cy,lost)，此時 F3 交集為估計。每次送齊全部命中，上限 MAX_BOMBS。
+- **務必配套接入**。呼叫 renderer_skill_events 代表本幀有權威事件，會停用舊炸彈消失推算。炸彈通知未就緒前不要單獨啟用此模式。Renderer 已播放爆炸與專屬技能聲，勿再呼叫 SFX_BOMB、SFX_SKILL 或 audio_play_skill 重播。缺專屬聲會回退一般技能聲。
+- F3 預設關閉。紅框炸彈、白框圖片、綠框個體、黃框群體、藍框物件、洋紅交集、青色十字爆心。用 1、5、10、20、40 隻驗收，分別測試免疫、非免疫、短跳、長跳與極小重疊。正式主迴圈沒有測試工具的事件日誌與額外即時物理列。
