@@ -89,12 +89,16 @@ void horde_activate_skill(Horde* h, SkillType type, float duration);
 /* 每幀更新：往右跑、每隻殭屍的重力／跳躍、技能倒數 */
 void horde_update(Horde* h, float dt);
 
-/* 吃人：檢查 humans[0..n-1]，碰到的標記為 eaten 並讓殭屍 +1。
+/* 吃人：檢查 humans[0..n-1]，被「帶頭的殭屍」碰到的標記為 eaten 並讓殭屍 +1。
  * 回傳這一幀吃了幾個人（計分、音效用）。 */
 int horde_eat_humans(Horde* h, Human* humans, int n);
 
+/* 帶頭的殭屍（最前面那隻）是否碰到 r？
+ * ★ 會「撿起來」的東西用這個：人、金幣、寶箱、技能道具——只有帶頭的吃得到。 */
+bool horde_leader_overlaps(const Horde* h, Rect r);
+
 /* 是否有任何一隻殭屍碰到 r？（逐隻檢查）
- * ★ 金幣、炸彈、寶箱、道具的碰撞請用這個，不要用 horde_get_rect()：
+ * ★ 炸彈（會傷害整群的東西）用這個，不要用 horde_get_rect()：
  *   依序跟跳時，帶頭的已跳在炸彈上方、後面的還在地上，
  *   整群的大方框會把炸彈框進去，造成「跳過了還是被炸」。 */
 bool horde_overlaps(const Horde* h, Rect r);

@@ -119,13 +119,14 @@ static void spawn_ahead(Game* g)
 static void handle_collisions(Game* g)
 {
     if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
-    /* 逐隻殭屍檢查碰撞（horde_overlaps）：依序跟跳時用整群大方框會「跳過了還是被炸」 */
+    /* 金幣、寶箱、道具：只有帶頭的殭屍碰到才算（horde_leader_overlaps）
+     * 炸彈：任何一隻碰到都算，逐隻檢查（horde_overlaps），跳過了不會被炸 */
     EntityManager* em = &g->entities;
 
     /* 金幣：碰到 → collected、分數 +value */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
-        if (!c->collected && horde_overlaps(&g->horde, coin_rect(c))) {
+        if (!c->collected && horde_leader_overlaps(&g->horde, coin_rect(c))) {
             c->collected = true;
             score_add(&g->score, c->value);
         }
@@ -143,7 +144,7 @@ static void handle_collisions(Game* g)
     /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方） */
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
-        if (!c->opened && horde_overlaps(&g->horde, chest_rect(c))) {
+        if (!c->opened && horde_leader_overlaps(&g->horde, chest_rect(c))) {
             c->opened = true;
             c->openTimer = 0.0f;
             SkillType t = powerup_random_unlocked(g->currentLevel);
@@ -156,7 +157,7 @@ static void handle_collisions(Game* g)
     /* 技能道具：碰到 → 變身（啟動技能倒數） */
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
-        if (!p->collected && horde_overlaps(&g->horde, pickup_rect(p))) {
+        if (!p->collected && horde_leader_overlaps(&g->horde, pickup_rect(p))) {
             p->collected = true;
             const SkillInfo* info = powerup_get_info(p->type);
             horde_activate_skill(&g->horde, p->type,

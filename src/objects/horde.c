@@ -149,7 +149,6 @@ void horde_update(Horde* h, float dt)
             h->events.skillEnded = true;
         }
     }
-
     /* 2. 往右跑 */
     h->pos.x += h->vel.x * dt;
 
@@ -180,23 +179,22 @@ int horde_eat_humans(Horde* h, Human* humans, int n)
         Human* hu = &humans[k];
         if (hu->eaten) continue;
 
-        Rect hr = human_get_rect(hu);
-        if (!physics_rect_overlap(horde_get_rect(h), hr)) continue; /* 快速排除 */
-
-        /* 逐隻檢查：跳起來的殭屍不會吃到地上的人 */
-        int visible = horde_visible_count(h);
-        for (int i = 0; i < visible; i++) {
-            if (h->members[i].alive &&
-                physics_rect_overlap(zombie_get_rect(&h->members[i]), hr)) {
-                hu->eaten = true;
-                h->events.eaten++;
-                horde_grow(h, 1);      /* 吃 1 個人 → 殭屍 +1 */
-                eaten++;
-                break;
-            }
+        /* 只有帶頭的殭屍碰到才算吃到（後面跟著的殭屍不會吃人） */
+        if (horde_leader_overlaps(h, human_get_rect(hu))) {
+            hu->eaten = true;
+            h->events.eaten++;
+            horde_grow(h, 1);      /* 吃 1 個人 → 殭屍 +1 */
+            eaten++;
         }
     }
     return eaten;
+}
+
+bool horde_leader_overlaps(const Horde* h, Rect r)
+{
+    if (horde_is_empty(h)) return false;
+    const Zombie* leader = &h->members[0];   /* members[0] 永遠是最前面那隻 */
+    return leader->alive && physics_rect_overlap(zombie_get_rect(leader), r);
 }
 
 bool horde_overlaps(const Horde* h, Rect r)
