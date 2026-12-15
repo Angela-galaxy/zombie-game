@@ -13,6 +13,7 @@
 Texture2D resource_load_texture(const char* path);
 
 /* 釋放所有已載入的素材（CloseWindow 之前呼叫） */
+Font resource_ui_font(void);
 void resource_unload_all(void);
 
 #endif /* RESOURCE_MANAGER_H */
