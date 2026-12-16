@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdlib.h>   /* rand()：隨機生成人與場景物件 */
 #include <time.h>    /* time()：當 random seed */
+#include <math.h>    /* sinf()：氣球懸浮搖擺 */
 
 /* 碰撞盒尺寸直接用各物件標頭檔的常數（COIN_WIDTH、BOMB_WIDTH…），
  * 確保生成、碰撞、回收、繪製四邊永遠一致 */
@@ -192,6 +193,15 @@ static void handle_collisions(Game* g)
     }
 }
 
+/* 飄浮定位（氣球／海嘯共用）：把殭屍放到指定高度、垂直速度歸零、標記為空中。
+ * 技能結束時 onGround 是 false → 靠重力自然落回地面 */
+static void float_place(Zombie* z, float targetY)
+{
+    z->pos.y = targetY;
+    z->vel.y = 0.0f;
+    z->onGround = false;
+}
+
 /* 技能效果：在 horde_update() 之後呼叫（直接微調殭屍群的狀態） */
 static void apply_skill_effects(Game* g, float dt)
 {
@@ -220,32 +230,58 @@ static void apply_skill_effects(Game* g, float dt)
         break;
 
     case SKILL_BALLOON:
-        /* 飄浮空中：慢慢升到固定高度懸浮；按住則下降。
-         * 技能結束時 onGround 是 false → 靠重力自然落回地面 */
+        /* 飄浮空中：慢慢升到固定高度後隨正弦波輕輕搖擺；按住則下降
+         * （地板該層地面，不會沉到地底）。技能結束時 onGround 是 false →
+         * 靠重力自然落回地面。
+         * 懸浮高度＝BALLOON_HOVER_HEIGHT（game.h 常數）；上層再疊一個堆疊高度，
+         * 上下層不壓在一起 */
         {
-            float targetY = h->groundY - 170.0f;
             int visible = horde_visible_count(h);
             for (int i = 0; i < visible; i++) {
                 Zombie* z = &h->members[i];
+                float layerRise = (float)horde_slot_layer(i) * HORDE_STACK_RISE;
+                float hoverY = h->groundY - BALLOON_HOVER_HEIGHT - layerRise;
                 if (g->hold) {
-                    z->pos.y += 120.0f * dt;          /* 按住：下降 */
-                } else if (z->pos.y > targetY) {
-                    z->pos.y -= 40.0f * dt;           /* 慢慢上升 */
+                    /* 按住：下降；不低於該層地面 */
+                    float floorY = h->groundY - ZOMBIE_HEIGHT - layerRise;
+                    float y = z->pos.y + BALLOON_DESCEND_SPEED * dt;
+                    if (y > floorY) y = floorY;
+                    float_place(z, y);
                 } else {
-                    z->pos.y = targetY;               /* 懸浮在目標高度 */
+                    /* 放開：朝「搖擺中的懸浮點」上升；到達後跟著正弦波上下 */
+                    float target = hoverY + sinf(g->time * BALLOON_BOB_FREQ) * BALLOON_BOB_AMP;
+                    float y = z->pos.y;
+                    if (y > target) {
+                        y -= BALLOON_RISE_SPEED * dt;
+                        if (y < target) y = target;   /* 不超過目標 */
+                    } else {
+                        y = target;                   /* 懸浮：跟著搖擺 */
+                    }
+                    float_place(z, y);
                 }
-                z->vel.y = 0.0f;
-                z->onGround = false;
             }
         }
         break;
 
     case SKILL_TSUNAMI:
-        /* 按住維持浪高：按住浪上升、放開浪下降；浪歸零 → 技能提前結束 */
+        /* 按住維持浪高：按住浪上升、放開浪下降；浪歸零 → 技能提前結束。
+         * 踩浪期間殭屍群隨浪升高：浪高 1:1 映射為抬升像素（game.h 常數），
+         * 上層再疊一個堆疊高度；技能結束後 onGround 是 false →
+         * 靠重力自然落回地面 */
         g->waveHeight += (g->hold ? 80.0f : -50.0f) * dt;
         if (g->waveHeight > 100.0f) g->waveHeight = 100.0f;
         if (g->waveHeight <= 0.0f) {
+            g->waveHeight = 0.0f;
             horde_activate_skill(h, SKILL_NONE, 0.0f);   /* 浪沒了 → 變回一般形態 */
+        } else {
+            float lift = g->waveHeight * TSUNAMI_LIFT_PER_WAVE;
+            int visible = horde_visible_count(h);
+            for (int i = 0; i < visible; i++) {
+                Zombie* z = &h->members[i];
+                float targetY = h->groundY - ZOMBIE_HEIGHT - lift
+                              - (float)horde_slot_layer(i) * HORDE_STACK_RISE;
+                float_place(z, targetY);
+            }
         }
         break;
 
@@ -332,7 +368,12 @@ void game_handle_input(Game* g, bool jump, bool hold)
     if (g->state != GAME_STATE_PLAYING) return;
 
     g->hold = hold;   /* 記錄按住狀態（龍滑翔／氣球下降／海嘯維持浪高用） */
-    if (jump && horde_jump(&g->horde)) g->eventFlags |= GAME_EVT_JUMP;   /* 真的起跳才算 */
+
+    /* 海嘯期間禁止跳躍：衝浪模式完全交給浪控制（浪高 > 0＝正在踩浪） */
+    bool ridingWave = (g->horde.currentSkill == SKILL_TSUNAMI) && (g->waveHeight > 0.0f);
+    if (jump && !ridingWave && horde_jump(&g->horde)) {
+        g->eventFlags |= GAME_EVT_JUMP;   /* 真的起跳才算 */
+    }
 }
 
 bool game_is_cleared(const Game* g)
