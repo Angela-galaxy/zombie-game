@@ -90,6 +90,54 @@ void horde_shrink(Horde* h, int n)
     sync_members(h);
 }
 
+void horde_remove_at(Horde* h, int index)
+{
+    int visible = horde_visible_count(h);
+    if (index < 0 || index >= visible) {   /* 不知道是哪隻 → 照舊從隊尾少一隻 */
+        horde_shrink(h, 1);
+        return;
+    }
+
+    /* 後面的殭屍往前補位；各自保留自己的高度、速度、跳躍狀態 */
+    for (int i = index; i < visible - 1; i++) {
+        Zombie moved = h->members[i + 1];
+        float oldX = slot_x(h, i + 1);
+        float newX = slot_x(h, i);
+        /* 往前補了 (newX - oldX) 像素：離帶頭起跳的地點更近 → 排好的跳躍要提早 */
+        if (moved.jumpDelay >= 0.0f && h->vel.x > 0.0f) {
+            moved.jumpDelay -= (newX - oldX) / h->vel.x;
+            if (moved.jumpDelay < 0.0f) moved.jumpDelay = 0.0f;
+        }
+        moved.slotIndex = i;
+        h->members[i] = moved;
+    }
+    h->members[visible - 1].alive = false;   /* 隊尾空出來；若還有沒畫出來的殭屍，sync 會補上 */
+
+    h->count -= 1;
+    h->events.shrunk += 1;
+    sync_members(h);
+}
+
+int horde_first_overlap(const Horde* h, Rect r)
+{
+    int visible = horde_visible_count(h);
+    for (int i = 0; i < visible; i++) {
+        if (h->members[i].alive &&
+            physics_rect_overlap(zombie_get_rect(&h->members[i]), r)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void horde_set_level_speed(Horde* h, int level)
+{
+    if (level < 1) level = 1;
+    float speed = HORDE_RUN_SPEED + (float)(level - 1) * HORDE_SPEED_PER_LEVEL;
+    if (speed > HORDE_MAX_RUN_SPEED) speed = HORDE_MAX_RUN_SPEED;
+    h->vel.x = speed;
+}
+
 bool horde_jump(Horde* h)
 {
     if (horde_is_empty(h)) return false;
@@ -102,7 +150,8 @@ bool horde_jump(Horde* h)
     float spacing = horde_spacing(h);
     int visible = horde_visible_count(h);
     for (int i = 0; i < visible; i++) {
-        float delay = (float)horde_slot_column(i) * spacing / HORDE_RUN_SPEED;
+        float speed = (h->vel.x > 0.0f) ? h->vel.x : HORDE_RUN_SPEED;  /* 用實際跑速：關卡變快也對得上 */
+        float delay = (float)horde_slot_column(i) * spacing / speed;
         zombie_queue_jump(&h->members[i], delay);
     }
     h->events.jumps++;
