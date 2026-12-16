@@ -1,13 +1,16 @@
-/* test_collision.c —— 無頭測試：horde_overlaps_rect() 逐隻碰撞判定
+/* test_collision.c —— 無頭測試：逐隻碰撞判定＋帶頭限定判定
  *
  * 重現組員實測的誤判：殭屍依序跳躍時，整群包絡框（horde_get_rect）
  * 被撐高撐寬，導致「包絡框碰到炸彈、但沒有個別殭屍碰到」的誤扣。
  * 舊邏輯（physics_rect_overlap(包絡框, 物件)）會誤判；
- * 新邏輯（horde_overlaps_rect：粗篩＋逐隻 AABB）應正確排除。
+ * horde_overlaps_rect（粗篩＋逐隻 AABB）應正確排除。
+ * horde_leader_overlaps：只有帶頭殭屍（members[0]）碰得到才觸發
+ * （金幣／寶箱／技能道具／吃人用）。
  */
 #include <stdio.h>
 #include "objects/horde.h"
 #include "objects/bomb.h"
+#include "objects/coin.h"
 #include "core/physics.h"
 
 int main(void)
@@ -72,6 +75,21 @@ int main(void)
     printf("[5] 遠處炸彈判定=%d（應為 0）→ %s\n",
            farHit, farHit ? "FAIL" : "OK");
     if (farHit) fail++;
+
+    /* ⑦ 帶頭判定：金幣在地面那隻（＝帶頭）頭上 → 帶頭碰到 */
+    bool leaderHit = horde_leader_overlaps(&h, (Rect){ 105.0f, 340.0f, COIN_WIDTH, COIN_HEIGHT });
+    printf("[7] 帶頭碰到地面物件=%d（應為 1）→ %s\n",
+           leaderHit, leaderHit ? "OK" : "FAIL");
+    if (!leaderHit) fail++;
+
+    /* ⑧ 帶頭限定：空中那隻（members[1]）碰到炸彈，但帶頭沒碰 →
+     *    逐隻判定＝1（炸彈照爆），帶頭判定＝0（金幣／道具不吃） */
+    Rect airRect = { 295.0f, 55.0f, COIN_WIDTH, COIN_HEIGHT };
+    bool anyHit = horde_overlaps_rect(&h, airRect);
+    bool leadHit = horde_leader_overlaps(&h, airRect);
+    printf("[8] 空中物件：逐隻=%d（應為 1）、帶頭=%d（應為 0）→ %s\n",
+           anyHit, leadHit, (anyHit && !leadHit) ? "OK" : "FAIL");
+    if (!anyHit || leadHit) fail++;
 
     /* ⑥ 全滅：helper 直接回 false */
     horde_shrink(&h, 100);

@@ -140,16 +140,16 @@ static void handle_collisions(Game* g)
     if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
     EntityManager* em = &g->entities;
 
-    /* 金幣：碰到 → collected、分數 +value */
+    /* 金幣：碰到 → collected、分數 +value（只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
-        if (!c->collected && horde_overlaps_rect(&g->horde, coin_rect(c))) {
+        if (!c->collected && horde_leader_overlaps(&g->horde, coin_rect(c))) {
             c->collected = true;
             score_add(&g->score, c->value);
         }
     }
 
-    /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1 */
+    /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1（任何一隻碰到都觸發） */
     for (int i = 0; i < em->bombCount; i++) {
         Bomb* b = &em->bombs[i];
         if (!b->exploded && horde_overlaps_rect(&g->horde, bomb_rect(b))) {
@@ -158,10 +158,10 @@ static void handle_collisions(Game* g)
         }
     }
 
-    /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方） */
+    /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方；只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
-        if (!c->opened && horde_overlaps_rect(&g->horde, chest_rect(c))) {
+        if (!c->opened && horde_leader_overlaps(&g->horde, chest_rect(c))) {
             c->opened = true;
             c->openTimer = 0.0f;
             SkillType t = powerup_random_unlocked(g->currentLevel);
@@ -171,10 +171,10 @@ static void handle_collisions(Game* g)
         }
     }
 
-    /* 技能道具：碰到 → 變身（啟動技能倒數） */
+    /* 技能道具：碰到 → 變身（啟動技能倒數；只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
-        if (!p->collected && horde_overlaps_rect(&g->horde, pickup_rect(p))) {
+        if (!p->collected && horde_leader_overlaps(&g->horde, pickup_rect(p))) {
             p->collected = true;
             const SkillInfo* info = powerup_get_info(p->type);
             horde_activate_skill(&g->horde, p->type,

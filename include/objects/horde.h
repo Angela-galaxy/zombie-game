@@ -91,8 +91,13 @@ Rect horde_get_rect(const Horde* h);
 
 /* 是否有「任何一隻」殭屍的碰撞盒與 rect 重疊？
  * 先用整群包絡框粗筛，再逐隻 AABB 細查；
- * 避免殭屍依序跳躍時「整群框碰到、但實際沒有個別殭屍碰到」的誤判。 */
+ * 避免殭屍依序跳躍時「整群框碰到、但實際沒有個別殭屍碰到」的誤判。
+ * 用途：炸彈、障礙物（任何一隻碰到都觸發）。 */
 bool horde_overlaps_rect(const Horde* h, Rect r);
+
+/* 是否「帶頭殭屍」（members[0]，前排下層）的碰撞盒與 rect 重疊？
+ * 用途：吃人、金幣、寶箱、技能道具——只有帶頭那隻碰得到才觸發。 */
+bool horde_leader_overlaps(const Horde* h, Rect r);
 
 /* 畫面上看得到幾隻（＝ min(count, HORDE_MAX_VISIBLE)） */
 int horde_visible_count(const Horde* h);

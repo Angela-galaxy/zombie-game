@@ -27,7 +27,7 @@ void chest_init(Chest* c, float x, float y);
  * 沒打開或全滅時回傳 SKILL_NONE。
  *
  * 事件觸發說明（給呼叫端，例如 game.c 的碰撞處理）：
- *   觸發條件：任一「個別」殭屍的碰撞盒與寶箱碰撞盒（CHEST_WIDTH × CHEST_HEIGHT）AABB 重疊（horde_overlaps_rect）
+ *   觸發條件：「帶頭殭屍」（members[0]，前排下層）的碰撞盒與寶箱碰撞盒（CHEST_WIDTH × CHEST_HEIGHT）AABB 重疊（horde_leader_overlaps）
  *   觸發時機：呼叫端每幀呼叫（建議在 entity_manager_update() 回收之前）
  *   副作用：  opened = true、openTimer 歸零（開始播「打開」動畫）
  *   回傳值：  隨機抽到的「已解鎖技能」（powerup_random_unlocked(playerLevel)）；

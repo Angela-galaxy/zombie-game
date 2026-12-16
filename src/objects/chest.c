@@ -15,7 +15,7 @@ SkillType chest_check(Chest* c, const Horde* h, int playerLevel)
     if (c->opened || horde_is_empty(h)) return SKILL_NONE;
 
     Rect cr = { c->pos.x, c->pos.y, CHEST_WIDTH, CHEST_HEIGHT };
-    if (!horde_overlaps_rect(h, cr)) return SKILL_NONE;
+    if (!horde_leader_overlaps(h, cr)) return SKILL_NONE;   /* 只有帶頭殭屍開得了 */
 
     c->opened = true;
     c->openTimer = 0.0f;
