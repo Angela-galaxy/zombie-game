@@ -1,57 +1,87 @@
-# 組員 C 最終整合指南
+# 組長整合指南｜技能道具與 HUD
 
-[feature/media-improvement](https://github.com/Angela-galaxy/zombie-game/tree/feature/media-improvement) 保留基底 `11ea4858e0d08403b4e948b9342cbb472ea09f0a`。音訊與授權提交為 [ee74df6](https://github.com/Angela-galaxy/zombie-game/commit/ee74df63e3ed4b889ab2d069632f74e1f5a2573a)，程式交付基準為 [dc9a5f0](https://github.com/Angela-galaxy/zombie-game/commit/dc9a5f0a15dd24a739f6767f6c59f7e8cf1dbdea)。文件提交在其後，最新提交可由 `git ls-remote --heads origin refs/heads/feature/media-improvement` 核對。
+[feature/media-improvement](https://github.com/Angela-galaxy/zombie-game/tree/feature/media-improvement) 的功能版本為 [08657a7cc8f740f23b104a567d12985d6b1ddf51](https://github.com/Angela-galaxy/zombie-game/commit/08657a7cc8f740f23b104a567d12985d6b1ddf51)，其後一筆只更新本指南。用下方 ls-remote 取得含文件的最新 HEAD。已保留 11ea485 及 ba2750c。驗證對象為 origin/main de86ed7c0794cde8229e757f859cd0dc38338f93，共同祖先 5c7b970。未納入其他未合併的 horde、objects 分支。
 
-## 整合順序
+## 給組長的操作順序（PowerShell，請在乾淨工作區執行）
 
-1. 先 fetch 並核對組長整合基底。本輪 origin/main 及 feature/human-spawn 同為 5c7b970，已包含 feature/media 916afc1 及 feature/audio-ext ebc842a 的歷史。請在組長的整合分支作業，保留正式 main.c、Makefile、theme.c、關卡與分數規則。
-2. A 的 feature/horde a591e3a 和 B 的 feature/objects aabed3c 都改了 game.c、horde 的碰撞及氣球行為。請先選定一套逐隻判定。驗收用 A 的 horde_overlaps 與 HordeEvents。若選 B 的 horde_overlaps_rect，需另外提供等效事件，不能假設有 A 的結構。修改 Horde 後必須整套重編。
-3. 引入 C 分支，保留 11ea485 的視窗、輸入及 F3。從 main 整合請包含祖先 11ea485；若已有該提交，依序接音訊、Renderer 和文件。不要引入本機測試主迴圈。保留 C 的 renderer、audio、resource_manager 成對的 .c/.h 與 15 WAV。需要 currentSkill、skillTimer、members、waveHeight、ufoTimer、hold、currentTheme、currentLevel 和遊戲時鐘，名稱改動時一併核對。
-4. 依下節接線後在 MSYS2 UCRT64 執行 `make -B`，從專案根目錄跑 `./zombie.exe`。再驗收主選單、五技能、三主題、暫停、全螢幕、音量與全滅。測試結果及分工見 [品質報告](FINAL_GAME_QUALITY_REPORT.md)。
+建議 merge 保留完整歷史。單獨 cherry-pick 08657a7 只適用於已有 ba2750c 等效內容的版本，最新 main 缺少先前的技能繪製、音效和資源管理更新。此次圖示只改 src/media/renderer.c 和 15 張 PNG，不需要改 theme.h 或其他共用介面。
 
-## 選單與輸入
-
-正式 main.c 原有選單、P 與關卡流程保留。每幀只呼叫一次 input_update。H 長按預覽已可用。要支援點擊與 H 開關，用下列範例取代直接呼叫 handle_menu_state 的那行。help 旗標放在迴圈外。消耗返回鍵、說明點擊、主題確認，避免同次按鍵也跳躍。
-
-```c
-// while 前定義 bool help = false;
-bool menuState = true;
-bool toggle = game.state == GAME_STATE_MENU &&
-    (IsKeyPressed(KEY_H) || input_clicked(help ? renderer_back_button()
-                                               : renderer_help_button()));
-if (toggle) help = !help;
-if (!toggle && !help) {
-    GameState prior = game.state;
-    menuState = handle_menu_state(&game, &input);
-    if (prior == GAME_STATE_THEME_SELECT && game.state == GAME_STATE_PLAYING)
-        menuState = true;
-}
-// 保留原主題、更新及音訊流程，最後使用下面的繪製段
-renderer_begin_frame();
-if (help) renderer_draw_help(game.currentTheme);
-else renderer_render_game(&game);
-renderer_end_frame();
+```powershell
+git fetch origin
+git ls-remote origin refs/heads/feature/media-improvement
+if (git status --porcelain) { throw '請先保存工作區' }
+if ((git rev-parse origin/main) -ne 'de86ed7c0794cde8229e757f859cd0dc38338f93') { throw 'main 已更新，請重新比對' }
+if (git diff --name-only 08657a7 origin/feature/media-improvement -- src include assets) { throw 'Media 已更新，請重新比對' }
+git switch -c integration/media-08657a7 origin/main
+if ($LASTEXITCODE) { throw '建立分支失敗' }
+git merge --no-ff --no-commit origin/feature/media-improvement
+git diff --name-only --diff-filter=U
 ```
 
-若需點卡選主題，在 THEME_SELECT 的 jumpPressed 之前依序檢查 input_clicked(renderer_theme_card(id))，更新 currentTheme 後回傳 true。首次教學如採用 renderer_draw_tutorial(theme)，另由組長持有顯示旗標，避免同一按鍵繼續更新。滑鼠由 input_pointer 換算到 800×450，不能二次縮放。F11 由 Input 處理。F6、數字換技、B、T 屬本機驗收工具。
+預期只列出 src/media/renderer.c，衝突在說明頁繪製區。若不同請停止並重新比對。以下只在上述方向使用，先取 C 版 Renderer，再接回 main 的說明狀態及新海嘯規則。不要整批取 theirs。
 
-## 事件與音訊
-
-主題變動時才呼叫 audio_set_theme。處理 P 後、更新前執行 audio_set_paused(game.state == GAME_STATE_PAUSED)，並保留每幀 audio_update()。同一主題不重開串流，不要再啟用第二套 audio_ext 播放路徑。結束前依序 resource_unload_all、audio_ext_close、audio_close，再關裝置與視窗。
-
-以下用 A 的事件示範。把它放在實際執行 game_update 之後、renderer_render_game 之前，取代 A 的 play_horde_sounds。不要取兩次事件。以下物件計數、每顆炸彈欄位和新增槽位是**待組長與 A、B 提供的資料**，不能原封貼到未接線的 main。
-
-```c
-HordeEvents ev = horde_take_events(&game.horde);
-if (ev.jumps) audio_play(SFX_JUMP);
-if (ev.eaten) audio_play(SFX_EAT);
-if (coinsCollected) audio_play(SFX_COIN);
-if (chestsOpened) audio_play(SFX_CHEST);
-// 每次實際更新呼叫一次。無增員為 -1，無防護為 false。
-renderer_skill_events(ufoNewSlot, anyBombBlocked, ev.skillStarted);
+```powershell
+if ((git branch --show-current) -ne 'integration/media-08657a7' -or ((git diff --name-only --diff-filter=U) -join ',') -ne 'src/media/renderer.c') { throw '非預期衝突' }
+git restore --source=08657a7 --worktree -- src/media/renderer.c
+if ($LASTEXITCODE) { throw '取得 Renderer 失敗' }
+$path="$PWD/src/media/renderer.c"
+$s=[IO.File]::ReadAllText($path)
+$s=$s.Replace('    case GAME_STATE_THEME_SELECT:',"    case GAME_STATE_INSTRUCTIONS: renderer_draw_help(theme); break;`n    case GAME_STATE_THEME_SELECT:")
+$s=$s.Replace('遊戲說明   H','遊戲說明   I').Replace('H   GUIDE','I   GUIDE').Replace('BACK / H','BACK / I')
+$s=$s.Replace('按住補充防護，浪盡失效，不抬升','按住上升，放開下降，浪盡失效').Replace('按住補充，放開消耗，不改變高度','按住上升，放開下降，不可跳躍').Replace('Hold to refill guard / no lift','Hold up / release down').Replace('Hold to refill / no lift','Hold up / no jump')
+[IO.File]::WriteAllText($path,$s)
+git add -- src/media/renderer.c
+git diff --cached --check
+git diff --cached HEAD -- src/main.c src/core src/objects include/core include/objects src/theme.c
+git diff --cached --stat
 ```
 
-- A 在飛碟 horde_grow 真正增加時保存增加前的數量為零起算 slot。吃人增員不應送光束。隊伍超過 40 時不畫虛構落點。單幀多次啟動目前只表示最後一個狀態。
-- B、組長在回收前保存金幣、首次開箱及每顆炸彈的事件。在縮隊前記下實際碰撞成員和世界矩形交集。用扣除前後數量差取得 lost，免疫以核心該次判定為準。對每顆呼叫 `renderer_bomb_contact(cx, cy, lost, hit)`，cx、cy 為世界中心，hit 是 Raylib Rectangle；核心 Rect 需按 x、y、w、h 轉換。不要扣鏡頭偏移或加震動。只有中心可用時保留 renderer_notify_bomb(cx,cy,lost)，此時 F3 交集為估計。每次送齊全部命中，上限 MAX_BOMBS。
-- **務必配套接入**。呼叫 renderer_skill_events 代表本幀有權威事件，會停用舊炸彈消失推算。炸彈通知未就緒前不要單獨啟用此模式。Renderer 已播放爆炸與專屬技能聲，勿再呼叫 SFX_BOMB、SFX_SKILL 或 audio_play_skill 重播。缺專屬聲會回退一般技能聲。
-- F3 預設關閉。紅框炸彈、白框圖片、綠框個體、黃框群體、藍框物件、洋紅交集、青色十字爆心。用 1、5、10、20、40 隻驗收，分別測試免疫、非免疫、短跳、長跳與極小重疊。正式主迴圈沒有測試工具的事件日誌與額外即時物理列。
+核心差異應為空。保留 main 的遊戲狀態、兩階段炸彈判定、氣球漂浮、海嘯抬升與禁跳。C 版 Renderer 約 196、208、243、1232、1459 行的文字及狀態已在上述腳本調整。I 開說明，I、Enter 或 jumpPressed 返回，原 H 按住預覽仍保留。按鈕繪製不等於點擊命中，若要限定按鈕範圍由組長使用 renderer_help_button()、renderer_back_button() 與轉換後的滑鼠座標。
+
+## 整合清單
+
+- 相對 main 的程式為 src/media/ 及 include/media/ 下 renderer、audio、input、resource_manager 共八檔。保留兩側自動合併的 audio.c、audio.h，勿整檔蓋回舊版。另有 ASSET_LICENSES.md、FINAL_GAME_QUALITY_REPORT.md、MEDIA_IMPROVEMENT_REPORT.md、MERGE_GUIDE.md。
+- assets/{christmas,cny,exam}/ 下 icons/{dragon,balloon,tsunami,mecha,ufo}.png 和 audio/skills/ 同名 .wav，共新增 30 檔。沿用 main 的既有素材。正式分支共 438 PNG（含 135 張殭屍）、39 WAV、6 OGG。從專案根目錄啟動，保留小寫路徑。掉落物與 HUD 共用快取，無須另建主題表。
+
+## 主流程與待接線事項
+
+沿用 de86ed7 的 src/main.c:100–162，以下為順序核對，勿重複初始化。
+
+1. InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "Zombie Tsunami")、InitAudioDevice()、SetTargetFPS(60)、renderer_init(SCREEN_WIDTH, SCREEN_HEIGHT)、audio_init()、audio_ext_init()、game_init(&game)、audio_set_theme(game.currentTheme)、input_init()。
+2. 每幀 GetFrameTime()、input_update(&input)，先處理 handle_menu_state。主題改變才呼叫 audio_set_theme(game.currentTheme)。renderer_render_game 直接讀 currentTheme、horde.currentSkill 和遊戲狀態。保留 game_start_level(g, g->currentLevel, g->currentTheme)。
+3. 遊玩更新時 game_handle_input(&game, input.jumpPressed, input.holdPressed)，接著 game_update(&game, dt)，消費事件後再清旗標。每幀 audio_update() 一次，renderer_begin_frame()、renderer_render_game(&game)、renderer_end_frame()。不要再套一層 BeginDrawing 或重複更新串流。
+4. 關閉依序 resource_unload_all()、audio_ext_close()、audio_close()、CloseAudioDevice()、CloseWindow()。
+
+以下為組長待處理項目，未改正式核心，模擬亦未套用這些建議。
+
+- **跳躍漏音實測**。src/main.c:137–142 呼叫輸入後才更新，src/core/game.c:375 設 GAME_EVT_JUMP，302 行清空。第一關探針 game_handle_input(&g,true,true) 後旗標為 1，game_update(&g,1.f/60) 後為 0。改為每個遊玩更新開始、輸入之前統一清除，移除更新內過早清除。保留實際起跳才發聲。
+- **音效所有權**。main.c:142–148 的 GAME_EVT_JUMP、EAT、COIN、CHEST 分別保留一次 audio_play(SFX_JUMP)、audio_play(SFX_EAT)、audio_play(SFX_COIN)、audio_play(SFX_CHEST)。Renderer 的 track_power 已呼叫 audio_play_skill(next)、audio_feedback(AUDIO_WARN / AUDIO_END / AUDIO_BEAM)，爆炸佇列亦呼叫 audio_play(SFX_BOMB)。建議接妥下列事件後取消 main 的通用 SFX_SKILL 及重複 SFX_BOMB，避免雙重觸發。未實測混音是否重疊。
+- **暫停**。main.c:81、90 的 audio_resume_music()、audio_pause_music() 只操作串流，未同步 C 的 suspended。建議組長改用 audio_set_paused(false)、audio_set_paused(true)，或讓兩個舊函式各自轉呼叫相應 API，擇一即可。暫停不更新遊戲，繼續繪製 GAME_STATE_PAUSED，不要重新載入音樂。
+- **精確事件**。基本顯示可沿用目前狀態推估。若要準確呈現同幀重啟、護盾、UFO 新增位置和傷亡，現有 eventFlags 不含座標、槽位或免疫結果。請組長與 A、B 約定逐幀事件資料，若需擴充共用結構先確認。src/core/game.c:159–160 在實際判定時保存炸彈世界中心、縮群前相交矩形、當時的 bomb_immune 結果及實扣數，免疫記 0。216 行只在 horde_grow 成功後記下新增槽位。190 行記錄技能啟動。以下變數為待傳出的事件資料，非既有 Game 欄位。
+
+```c
+// game_update 之後、清旗標與繪製之前，每次更新一次，無新增時 spawnedSlot = -1
+SkillType started = (game.eventFlags & GAME_EVT_SKILL_ON)
+    ? game.horde.currentSkill : SKILL_NONE;
+renderer_skill_events(spawnedSlot, blocked, started);
+// 每顆實際命中的炸彈各呼叫一次，hit 為世界座標 Rectangle
+renderer_bomb_contact(centerX, centerY, lost, hit);
+```
+
+renderer_skill_events 會關閉炸彈快照推估，必須配套送出命中資訊。只有中心與損失時可用 renderer_notify_bomb(centerX, centerY, lost) 代替該顆通知。不要以全幀淨數量推回單顆損失。
+
+## 建置與驗收
+
+在 MSYS2 UCRT64 專案根目錄依序執行，任何失敗先停止。
+
+```bash
+make -B
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude -DMEDIA_INTERNAL_TEST media_test.c src/theme.c src/core/score.c -o media_test.exe -lraylib -lopengl32 -lgdi32 -lwinmm
+./media_test.exe
+git ls-files assets | wc -l
+git diff --cached --check
+```
+
+正式版與獨立模擬 test/icons-main-de86ed7 均編譯成功，媒體測試 103 項零失敗。另以本機 Raylib 驗收程式測試第一關三主題選單及直接啟動第七關的 15 組固定種子，經正常寶箱掉落、拾取、技能啟動，未用 F6。兩版均 PASS alpha=15 real drops=18 cached=15 release=OK。驗收程式與錄影不隨交付。模擬使用 merge-tree 結果及上述 Renderer 適配，沒有建立合併提交。
+
+請組長另驗 I、P、F11、三主題、開箱圖示與 HUD 一致、技能到期、免疫、UFO、跳躍音及同幀事件。完成接線後再跑一次測試，檢查 git status 及 git diff --cached，確認後由組長在整合分支執行 git commit 完成 merge，再走團隊審查流程。
