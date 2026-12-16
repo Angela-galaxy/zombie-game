@@ -140,7 +140,8 @@ void horde_activate_skill(Horde* h, SkillType type, float duration)
 
 void horde_update(Horde* h, float dt)
 {
-    /* 1. 技能倒數：時間到自動變回一般形態 */
+    /* 技能倒數：時間到自動變回一般形態（回傳值忽略；技能結束通知由
+     * game.c 以「這一幀開始前有沒有技能」判斷，海嘯浪歸零也涵蓋在內）。 */
     if (h->currentSkill != SKILL_NONE) {
         h->skillTimer -= dt;
         if (h->skillTimer <= 0.0f) {

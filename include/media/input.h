@@ -9,6 +9,20 @@
 #define INPUT_H
 
 #include <stdbool.h>
+#include <raylib.h>
+
+// Shared by drawing and hit tests. Never stretch the logical playfield.
+static inline Camera2D input_viewport(int w, int h)
+{
+    float scale = w*9 < h*16 ? w/800.0f : h/450.0f;
+    if (scale <= 0) scale = 1;
+    return (Camera2D){.zoom = scale,
+        .offset = {(int)((w-800*scale)/2), (int)((h-450*scale)/2)}};
+}
+
+static inline bool input_guide_held(void) { return IsKeyDown(KEY_H); }
+Vector2 input_pointer(void);
+bool input_clicked(Rectangle area);
 
 typedef struct {
     bool jumpPressed;   /* 這一幀剛按下跳躍鍵 */
