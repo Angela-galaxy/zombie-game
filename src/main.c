@@ -136,7 +136,6 @@ int main(void)
 
             game_handle_input(&game, input.jumpPressed, input.holdPressed);
             game_update(&game, dt);
-
             /* 事件音效：game.c 把這一幀發生的事件寫進 eventFlags，
              * 這裡讀遮罩播放對應音效（core 因此不必直接依賴 media）。
              * 技能與爆炸音效由 renderer 內部直接播放（audio_play_skill／
@@ -145,6 +144,10 @@ int main(void)
             if (game.eventFlags & GAME_EVT_EAT)       audio_play(SFX_EAT);
             if (game.eventFlags & GAME_EVT_COIN)      audio_play(SFX_COIN);
             if (game.eventFlags & GAME_EVT_CHEST)     audio_play(SFX_CHEST);
+
+            /* 組員 A 的 horde 事件計數器：本專案音效走 eventFlags，
+             * 這裡每幀清空一次，避免計數無限累積 */
+            (void)horde_take_events(&game.horde);
         }
         audio_update();   /* 更新 BGM／環境音串流（取代 audio_ext_update） */
 

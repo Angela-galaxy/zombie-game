@@ -12,6 +12,8 @@
 #define COIN_VALUE   10        /* 每枚金幣的值（＝積分） */
 #define EAT_SCORE    5         /* 吃 1 個人給幾分 */
 
+/* 氣球／海嘯常數定義在 game.h（BALLOON_HOVER_HEIGHT、TSUNAMI_LIFT_PER_WAVE 等） */
+
 /* --- 碰撞盒小工具 --- */
 static Rect coin_rect(const Coin* c)     { Rect r = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };   return r; }
 static Rect bomb_rect(const Bomb* b)     { Rect r = { b->pos.x, b->pos.y, BOMB_WIDTH, BOMB_HEIGHT };   return r; }
@@ -113,36 +115,23 @@ static void spawn_ahead(Game* g)
 
 /* 碰撞判定：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身
  *
- * ★ 兩段式判定：先用 horde_get_rect()（整群併集盒）快速排除，
- *   再用「逐隻殭屍」的碰撞盒精判。
+ * ★ 金幣、寶箱、技能道具：只有帶頭的殭屍碰到才算（horde_leader_overlaps）。
+ * ★ 炸彈：任何一隻碰到都算（horde_overlaps），跳過了不會被炸；
+ *   先用 horde_get_rect()（整群併集盒）快速排除，再逐隻精判。
  *   不能只用併集盒：殭屍群是延遲跟跳的，前排在空中時後排還在地面，
  *   併集盒會橫跨一整條「地面高度帶」——前排跳過地面炸彈時，
  *   炸彈會和這條帶重疊而誤判爆炸（明明跳過卻被扣殭屍）。 */
-static bool horde_touches(const Game* g, Rect target)
-{
-    const Horde* h = &g->horde;
-    int visible = horde_visible_count(h);
-    for (int i = 0; i < visible; i++) {
-        const Zombie* z = &h->members[i];
-        if (z->alive && physics_rect_overlap(zombie_get_rect(z), target))
-            return true;
-    }
-    return false;
-}
-
 static void handle_collisions(Game* g)
 {
     if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
-    Rect hr = horde_get_rect(&g->horde);     /* 快速排除用 */
+    Rect hr = horde_get_rect(&g->horde);     /* 炸彈快速排除用 */
     EntityManager* em = &g->entities;
 
     /* 金幣：碰到 → collected、分數 +value */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
         if (c->collected) continue;
-        Rect cr = coin_rect(c);
-        if (!physics_rect_overlap(hr, cr)) continue;
-        if (!horde_touches(g, cr)) continue;
+        if (!horde_leader_overlaps(&g->horde, coin_rect(c))) continue;
         c->collected = true;
         score_add(&g->score, c->value);
         g->eventFlags |= GAME_EVT_COIN;
@@ -153,8 +142,8 @@ static void handle_collisions(Game* g)
         Bomb* b = &em->bombs[i];
         if (b->exploded) continue;
         Rect br = bomb_rect(b);
-        if (!physics_rect_overlap(hr, br)) continue;
-        if (!horde_touches(g, br)) continue;
+        if (!physics_rect_overlap(hr, br)) continue;   /* 快速排除 */
+        if (!horde_overlaps(&g->horde, br)) continue;  /* 逐隻精判 */
         b->exploded = true;
         g->eventFlags |= GAME_EVT_BOMB;
         if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
@@ -164,9 +153,7 @@ static void handle_collisions(Game* g)
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
         if (c->opened) continue;
-        Rect cr = chest_rect(c);
-        if (!physics_rect_overlap(hr, cr)) continue;
-        if (!horde_touches(g, cr)) continue;
+        if (!horde_leader_overlaps(&g->horde, chest_rect(c))) continue;
         c->opened = true;
         c->openTimer = 0.0f;
         g->eventFlags |= GAME_EVT_CHEST;
@@ -180,9 +167,7 @@ static void handle_collisions(Game* g)
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
         if (p->collected) continue;
-        Rect pr = pickup_rect(p);
-        if (!physics_rect_overlap(hr, pr)) continue;
-        if (!horde_touches(g, pr)) continue;
+        if (!horde_leader_overlaps(&g->horde, pickup_rect(p))) continue;
         p->collected = true;
         const SkillInfo* info = powerup_get_info(p->type);
         horde_activate_skill(&g->horde, p->type,
@@ -368,6 +353,8 @@ void game_handle_input(Game* g, bool jump, bool hold)
 {
     if (g->state != GAME_STATE_PLAYING) return;
 
+    /* 按住 → 放開：還在上升的話變小跳（長按＝高跳、短按＝小跳） */
+    if (g->hold && !hold) horde_release_jump(&g->horde);
     g->hold = hold;   /* 記錄按住狀態（龍滑翔／氣球下降／海嘯維持浪高用） */
 
     /* 海嘯期間禁止跳躍：衝浪模式完全交給浪控制（浪高 > 0＝正在踩浪） */
