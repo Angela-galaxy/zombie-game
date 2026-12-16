@@ -65,19 +65,20 @@ void game_next_level(Game* g)
     g->state = GAME_STATE_THEME_SELECT;    /* 下一關：再選風格 */
 }
 
-/* 沿跳躍弧線生成金幣（5～7 枚，拋物線排列）
+/* 沿跳躍弧線生成金幣（4～5 枚，只取拋物線中段）
  * 弧寬 210px、拱高 150px——略低於跳躍極限（227px / 160px），確保跳得上去就吃得到。
+ * t 只取 0.2～0.8：最低一枚離地約 96px，整串都是空中弧線、不貼地。
  * 物理依據：ZOMBIE_JUMP_SPEED=620, GRAVITY=1200, 跑速≈220px/s */
 static void spawn_coin_arc(EntityManager* em, float x, float groundY)
 {
     const float arcWidth  = 210.0f;
     const float arcHeight = 150.0f;
-    int n = 5 + rand() % 3;   /* 5～7 枚 */
+    int n = 4 + rand() % 2;   /* 4～5 枚 */
 
     for (int i = 0; i < n; i++) {
-        float t = (float)i / (float)(n - 1);   /* 0.0 ～ 1.0 */
+        float t = 0.2f + (float)i / (float)(n - 1) * 0.6f;   /* 0.2 ～ 0.8，只取中段 */
         float coinX = x + t * arcWidth;
-        /* 拋物線：y = arcHeight * (1 - (2t-1)²)，兩端落地、中間最高 */
+        /* 拋物線：y = arcHeight * (1 - (2t-1)²)，中段最低也有 96px 離地 */
         float u = 2.0f * t - 1.0f;
         float coinY = groundY - arcHeight * (1.0f - u * u);
         entity_manager_spawn_coin(em, coinX, coinY, COIN_VALUE);
