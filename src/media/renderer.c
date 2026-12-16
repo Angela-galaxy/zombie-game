@@ -137,7 +137,7 @@ static void button(Rectangle r, const char *label, Color face)
     centered(label,(int)(r.x+r.width/2),(int)(r.y+r.height/2-10),20,ink);
 }
 
-static void skill_icon(int i,int x,int y,Color color)
+static void skill_icon(int i,int x,int y,int unit,Color color)
 {
     // Each row encodes eight square pixels.
     static const unsigned char rows[5][8] = {
@@ -148,7 +148,22 @@ static void skill_icon(int i,int x,int y,Color color)
         {0x18,0x3c,0x7e,0xff,0x55,0x18,0x24,0x42}
     };
     for (int r=0;r<8;r++) for (int c=0;c<8;c++)
-        if (rows[i][r] & (128>>c)) DrawRectangle(x+c*4,y+r*4,4,4,color);
+        if (rows[i][r] & (128>>c)) DrawRectangle(x+c*unit,y+r*unit,unit,unit,color);
+}
+
+static void themed_skill_icon(ThemeType theme, SkillType id, int x, int y, int size, Color fallback)
+{
+    static const char *const names[SKILL_COUNT] = {
+        [SKILL_DRAGON]="dragon", [SKILL_BALLOON]="balloon",
+        [SKILL_TSUNAMI]="tsunami", [SKILL_MECHA]="mecha", [SKILL_UFO]="ufo"
+    };
+    if ((unsigned)id >= SKILL_COUNT || !names[id]) return;
+    const char *path = TextFormat("assets/%s/icons/%s.png",theme_dir(theme),names[id]);
+    if (sprite(path,x,y,size,size)) return;
+    // Keep the original one-colour glyph if an icon is unavailable.
+    int unit=size/8;
+    int pad=(size-8*unit)/2;
+    skill_icon(id-1,x+pad,y+pad,unit,fallback);
 }
 
 static void caption(const char *zh,const char *en,int x,int y,int size,Color c)
@@ -182,7 +197,7 @@ static void guide(ThemeType theme)
     const char *en[]={"Hold to glide / guard L7","Hold down, release up","Hold to refill guard / no lift","Auto guard / normal jump","+1 per 0.5s / no guard"};
     for(int i=0;i<5;i++){
         int y=59+i*75;
-        skill_icon(i,393,y+5,gold);
+        themed_skill_icon(theme,(SkillType)(i+1),388,y,46,gold);
         caption(name[i],skill_name((SkillType)(i+1)),446,y,22,lime);
         caption(desc[i],en[i],446,y+29,19,WHITE);
     }
@@ -843,9 +858,7 @@ static void entities(const Game *g, const ThemeInfo *art, ThemeType theme)
         const PowerUp *p = &e->pickups[i];
         if (p->collected) continue;
         int x=(int)roundf(view_x(p->pos.x)),y=(int)roundf(p->pos.y);
-        DrawRectangle(x,y,PICKUP_WIDTH,PICKUP_HEIGHT,lime);
-        centered(TextFormat("%d",(int)p->type),x+12,y+3,18,ink);
-        centered(skill_name(p->type),x+12,y-16,14,WHITE);
+        themed_skill_icon(theme,p->type,x,y,(int)PICKUP_WIDTH,gold);
     }
 }
 
@@ -1226,7 +1239,7 @@ static void power_hud(const Game *g,ThemeType theme)
     DrawRectangle(0,382,800,68,ink);
     DrawRectangle(0,382,800,4,p[1]);
     DrawRectangle(0,382,(int)(800*fminf(1,time/SKILL_DURATION)),4,time<1.5f?coral:c);
-    skill_icon(id-1,16,400,c);
+    themed_skill_icon(theme,id,9,393,46,c);
     caption(name[id],skill_name(id),63,389,25,WHITE);
     DrawText(powerTitles[theme][id],64,422,14,gold);
     caption(action[id],en[id],214,389,20,g->hold&&id<=SKILL_TSUNAMI?lime:WHITE);
@@ -1241,7 +1254,7 @@ static void power_hud(const Game *g,ThemeType theme)
     DrawText(TextFormat("%.1fs",time),685,400,26,time<1.5f?coral:WHITE);
     if(!debugBoxes && power.age<.85f){
         DrawRectangle(462,68,308,56,ink);
-        skill_icon(id-1,474,79,c);
+        themed_skill_icon(theme,id,466,72,48,c);
         caption(name[id],skill_name(id),520,74,34,c);
         DrawText(skill_name(id),604,85,20,WHITE);
     }
