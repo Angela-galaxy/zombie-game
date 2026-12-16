@@ -16,11 +16,6 @@
 #include "media/input.h"
 #include "media/resource_manager.h"
 
-/* 組員 C 的 audio.c 有提供這兩個函式，但 audio.h 尚未宣告。
- * 先在此自行宣告以便呼叫；等 C 更新 audio.h 後可移除這一段。 */
-void audio_set_theme(ThemeType theme);
-void audio_update(void);
-
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 450
 
@@ -78,7 +73,7 @@ static bool handle_menu_state(Game* g, const InputState* in)
         /* 按 P 繼續；這一幀不跑 game_update（物理凍結） */
         if (IsKeyPressed(KEY_P)) {
             g->state = GAME_STATE_PLAYING;
-            audio_resume_music();   /* 暫停的 BGM／環境音繼續播放 */
+            audio_set_paused(false);   /* 暫停的 BGM／環境音繼續播放 */
         }
         return true;
 
@@ -87,7 +82,7 @@ static bool handle_menu_state(Game* g, const InputState* in)
          * 所以暫停鍵用 P，避免兩個功能打架。 */
         if (IsKeyPressed(KEY_P)) {
             g->state = GAME_STATE_PAUSED;
-            audio_pause_music();    /* BGM／環境音與暫停同步停止 */
+            audio_set_paused(true);   /* 暫停 BGM／環境音並同步 suspended 旗標 */
             return true;   /* 這一幀已進入暫停，不跑遊戲更新 */
         }
         return false;
@@ -134,19 +129,22 @@ int main(void)
         }
 
         if (!menuState) {
+            /* 事件音效旗標：在輸入處理之前統一清除，
+             * 避免 game_update 開頭過早清掉 game_handle_input 剛設的旗標
+             * （跳躍音 GAME_EVT_JUMP 因此才不會漏播）。 */
+            game.eventFlags = 0;
+
             game_handle_input(&game, input.jumpPressed, input.holdPressed);
             game_update(&game, dt);
 
             /* 事件音效：game.c 把這一幀發生的事件寫進 eventFlags，
-             * 這裡讀遮罩播放對應音效（core 因此不必直接依賴 media）。 */
+             * 這裡讀遮罩播放對應音效（core 因此不必直接依賴 media）。
+             * 技能與爆炸音效由 renderer 內部直接播放（audio_play_skill／
+             * audio_play(SFX_BOMB)），此處不再重複觸發。 */
             if (game.eventFlags & GAME_EVT_JUMP)      audio_play(SFX_JUMP);
             if (game.eventFlags & GAME_EVT_EAT)       audio_play(SFX_EAT);
             if (game.eventFlags & GAME_EVT_COIN)      audio_play(SFX_COIN);
-            if (game.eventFlags & GAME_EVT_BOMB)      audio_play(SFX_BOMB);
             if (game.eventFlags & GAME_EVT_CHEST)     audio_play(SFX_CHEST);
-            if (game.eventFlags & (GAME_EVT_SKILL_ON | GAME_EVT_SKILL_OFF))
-                audio_play(SFX_SKILL);
-            game.eventFlags = 0;
         }
         audio_update();   /* 更新 BGM／環境音串流（取代 audio_ext_update） */
 

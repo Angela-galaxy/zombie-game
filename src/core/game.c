@@ -299,7 +299,8 @@ void game_update(Game* g, float dt)
 {
     if (g->state != GAME_STATE_PLAYING) return;
 
-    g->eventFlags = 0;   /* 本幀事件遮罩重新開始（main.c 每幀讀完後清除） */
+    /* 事件遮罩由 main.c 在每幀輸入處理之前清除（不在這裡清，
+     * 否則 game_handle_input 剛設的 GAME_EVT_JUMP 會被過早清掉）。 */
 
     bool hadSkill = g->horde.currentSkill != SKILL_NONE;
     g->time += dt;
