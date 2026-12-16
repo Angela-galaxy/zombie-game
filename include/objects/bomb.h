@@ -10,8 +10,8 @@
 #include "vector2d.h"
 #include "objects/horde.h"
 
-#define BOMB_WIDTH   24.0f   /* 炸彈碰撞盒寬（像素；對齊 renderer 畫的 24x24） */
-#define BOMB_HEIGHT  24.0f   /* 炸彈碰撞盒高 */
+#define BOMB_WIDTH   28.0f   /* 炸彈碰撞盒寬（像素；對齊 renderer 畫的 28x28） */
+#define BOMB_HEIGHT  28.0f   /* 炸彈碰撞盒高 */
 
 typedef struct {
     Vector2D pos;       /* 位置 */

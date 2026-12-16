@@ -65,6 +65,25 @@ void game_next_level(Game* g)
     g->state = GAME_STATE_THEME_SELECT;    /* 下一關：再選風格 */
 }
 
+/* 沿跳躍弧線生成金幣（5～7 枚，拋物線排列）
+ * 弧寬 210px、拱高 150px——略低於跳躍極限（227px / 160px），確保跳得上去就吃得到。
+ * 物理依據：ZOMBIE_JUMP_SPEED=620, GRAVITY=1200, 跑速≈220px/s */
+static void spawn_coin_arc(EntityManager* em, float x, float groundY)
+{
+    const float arcWidth  = 210.0f;
+    const float arcHeight = 150.0f;
+    int n = 5 + rand() % 3;   /* 5～7 枚 */
+
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / (float)(n - 1);   /* 0.0 ～ 1.0 */
+        float coinX = x + t * arcWidth;
+        /* 拋物線：y = arcHeight * (1 - (2t-1)²)，兩端落地、中間最高 */
+        float u = 2.0f * t - 1.0f;
+        float coinY = groundY - arcHeight * (1.0f - u * u);
+        entity_manager_spawn_coin(em, coinX, coinY, COIN_VALUE);
+    }
+}
+
 /* 在 (x, y) 生成一組場景物件（金幣列／地上的人／炸彈／寶箱／空段） */
 static void spawn_chunk(Game* g, float x)
 {
@@ -74,11 +93,15 @@ static void spawn_chunk(Game* g, float x)
     bool highDiff = score_is_high_diff(&g->score);   /* 高難度區：炸彈變多 */
 
     if (r < 35) {
-        /* 金幣列：3～5 枚，高度-random（有些要跳起來吃） */
-        int n = 3 + rand() % 3;
-        for (int i = 0; i < n; i++) {
-            float y = groundY - 40.0f - (float)(rand() % 80);
-            entity_manager_spawn_coin(em, x + (float)i * 30.0f, y, COIN_VALUE);
+        /* 金幣：一半隨機高度、一半跳躍弧線 */
+        if (rand() % 2) {
+            spawn_coin_arc(em, x, groundY);
+        } else {
+            int n = 3 + rand() % 3;
+            for (int i = 0; i < n; i++) {
+                float y = groundY - 40.0f - (float)(rand() % 80);
+                entity_manager_spawn_coin(em, x + (float)i * 30.0f, y, COIN_VALUE);
+            }
         }
     } else if (r < 55) {
         /* 地上的人：1～2 個 */
