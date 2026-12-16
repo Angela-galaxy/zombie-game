@@ -26,6 +26,11 @@ void audio_play(SoundId id);
 void audio_play_music(const char* path);
 void audio_stop_music(void);
 
+/* 暫停／繼續背景音樂與環境音（遊戲暫停時呼叫，恢復時繼續播放）。
+ * 只暫停音樂串流，不釋放資源；音效不受影響。 */
+void audio_pause_music(void);
+void audio_resume_music(void);
+
 /* 關閉音頻系統（CloseWindow 之前呼叫） */
 void audio_close(void);
 

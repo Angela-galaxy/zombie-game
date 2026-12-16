@@ -20,8 +20,19 @@ typedef enum {
     GAME_STATE_PLAYING,         /* 遊戲中 */
     GAME_STATE_PAUSED,          /* 暫停中（場景凍結，覆蓋暫停面板） */
     GAME_STATE_LEVEL_CLEAR,     /* 過關畫面 */
-    GAME_STATE_GAME_OVER        /* 結束畫面 */
+    GAME_STATE_GAME_OVER,       /* 結束畫面 */
+    GAME_STATE_INSTRUCTIONS    /* 遊戲說明（主選單按 I 進入） */
 } GameState;
+
+/* --- 事件旗標：game_update()／game_handle_input() 每幀設定，
+ * main.c 讀取後播放對應音效。core 因此不必直接依賴 media 模組。 --- */
+#define GAME_EVT_JUMP      (1u << 0)   /* 這幀真的起跳了 */
+#define GAME_EVT_EAT       (1u << 1)   /* 這幀吃到人 */
+#define GAME_EVT_COIN      (1u << 2)   /* 這幀撿到金幣 */
+#define GAME_EVT_BOMB      (1u << 3)   /* 這幀有炸彈爆炸（無論是否免疫） */
+#define GAME_EVT_CHEST     (1u << 4)   /* 這幀打開寶箱 */
+#define GAME_EVT_SKILL_ON  (1u << 5)   /* 這幀技能啟動 */
+#define GAME_EVT_SKILL_OFF (1u << 6)   /* 這幀技能結束（倒數歸零／浪歸零） */
 
 typedef struct {
     GameState     state;          /* 目前狀態 */
@@ -40,6 +51,8 @@ typedef struct {
     float         ufoTimer;       /* 飛碟光柱計時（歸零 +1 隻殭屍） */
     float         waveHeight;     /* 海嘯浪高（按住上升、放開下降；歸零技能提前結束） */
     bool          hold;           /* 目前是否按住（龍滑翔／氣球下降／海嘯維持浪高用） */
+    bool          pendingJump;    /* game_handle_input() 存入、game_update() 消費的跳躍請求 */
+    unsigned      eventFlags;     /* 本幀發生的事件（GAME_EVT_xxx 的遮罩；音效接線用） */
 } Game;
 
 /* 初始化遊戲（進入主選單） */

@@ -34,6 +34,8 @@ static Sound test_sound(const char *path)
 #define PlayMusicStream(m) (++plays)
 #define UpdateMusicStream(m) (++updates)
 #define StopMusicStream(m) ((void)0)
+#define PauseMusicStream(m) ((void)0)
+#define ResumeMusicStream(m) ((void)0)
 #define PlaySound(s) (lastClip = (s).frameCount)
 #define UnloadSound(s) (++releases)
 #define UnloadMusicStream(m) (++releases)
@@ -225,6 +227,20 @@ void audio_play_music(const char *path)
 void audio_stop_music(void)
 {
     stop_track(&music);
+}
+
+void audio_pause_music(void)
+{
+    if (!active()) return;
+    if (music.path) PauseMusicStream(music.stream);
+    if (ambience.path) PauseMusicStream(ambience.stream);
+}
+
+void audio_resume_music(void)
+{
+    if (!active()) return;
+    if (music.path) ResumeMusicStream(music.stream);
+    if (ambience.path) ResumeMusicStream(ambience.stream);
 }
 
 void audio_close(void)

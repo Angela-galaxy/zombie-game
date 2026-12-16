@@ -30,8 +30,20 @@ static bool handle_menu_state(Game* g, const InputState* in)
 {
     switch (g->state) {
     case GAME_STATE_MENU:
+        if (IsKeyPressed(KEY_I)) {
+            g->state = GAME_STATE_INSTRUCTIONS;
+            return true;
+        }
         if (in->jumpPressed) {
             g->state = GAME_STATE_THEME_SELECT;
+        }
+        return true;
+
+    case GAME_STATE_INSTRUCTIONS:
+        /* 說明畫面：按任意鍵（或滑鼠左鍵）回主選單 */
+        if (in->jumpPressed || IsKeyPressed(KEY_I) ||
+            IsKeyPressed(KEY_ENTER)) {
+            g->state = GAME_STATE_MENU;
         }
         return true;
 
@@ -66,6 +78,7 @@ static bool handle_menu_state(Game* g, const InputState* in)
         /* 按 P 繼續；這一幀不跑 game_update（物理凍結） */
         if (IsKeyPressed(KEY_P)) {
             g->state = GAME_STATE_PLAYING;
+            audio_resume_music();   /* 暫停的 BGM／環境音繼續播放 */
         }
         return true;
 
@@ -74,6 +87,7 @@ static bool handle_menu_state(Game* g, const InputState* in)
          * 所以暫停鍵用 P，避免兩個功能打架。 */
         if (IsKeyPressed(KEY_P)) {
             g->state = GAME_STATE_PAUSED;
+            audio_pause_music();    /* BGM／環境音與暫停同步停止 */
             return true;   /* 這一幀已進入暫停，不跑遊戲更新 */
         }
         return false;
@@ -122,6 +136,17 @@ int main(void)
         if (!menuState) {
             game_handle_input(&game, input.jumpPressed, input.holdPressed);
             game_update(&game, dt);
+
+            /* 事件音效：game.c 把這一幀發生的事件寫進 eventFlags，
+             * 這裡讀遮罩播放對應音效（core 因此不必直接依賴 media）。 */
+            if (game.eventFlags & GAME_EVT_JUMP)      audio_play(SFX_JUMP);
+            if (game.eventFlags & GAME_EVT_EAT)       audio_play(SFX_EAT);
+            if (game.eventFlags & GAME_EVT_COIN)      audio_play(SFX_COIN);
+            if (game.eventFlags & GAME_EVT_BOMB)      audio_play(SFX_BOMB);
+            if (game.eventFlags & GAME_EVT_CHEST)     audio_play(SFX_CHEST);
+            if (game.eventFlags & (GAME_EVT_SKILL_ON | GAME_EVT_SKILL_OFF))
+                audio_play(SFX_SKILL);
+            game.eventFlags = 0;
         }
         audio_update();   /* 更新 BGM／環境音串流（取代 audio_ext_update） */
 

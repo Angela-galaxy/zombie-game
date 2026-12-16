@@ -134,6 +134,39 @@ static void menu(ThemeType theme)
     }
     DrawRectangle(228, 389, 344, 42, lime);
     centered("SPACE  /  LEFT CLICK", 400, 400, 20, ink);
+    DrawRectangle(0, 431, WIDTH, 19, Fade(ink, 0.85f));
+    centered("I   HOW TO PLAY", 400, 434, 16, gold);
+}
+
+// 遊戲說明：主選單按 I 進入，任意鍵回主選單。
+static void instructions(void)
+{
+    DrawRectangle(0, 0, WIDTH, HEIGHT, Fade(ink, 0.88f));
+    DrawRectangle(88, 52, 624, 356, Fade(BLACK, 0.35f));
+    DrawRectangle(80, 44, 624, 356, (Color){24, 26, 58, 255});
+    DrawRectangleLinesEx((Rectangle){86, 50, 612, 344}, 2, gold);
+    title("HOW TO PLAY", 62, 44, lime);
+
+    static const char *lines[] = {
+        "SPACE / LEFT CLICK        JUMP",
+        "HOLD SPACE / CLICK        DRAGON GLIDE / BALLOON DOWN / TSUNAMI WAVE",
+        "P   PAUSE          ESC   QUIT          I   BACK",
+        "",
+        "COINS = SCORE.  REACH THE TARGET SCORE TO CLEAR THE LEVEL.",
+        "EAT A HUMAN  ->  HORDE +1.      HIT A BOMB  ->  HORDE -1.",
+        "CHESTS DROP A RANDOM SKILL.  SKILLS LAST 10 SECONDS.",
+        "",
+        "SKILLS:  DRAGON (GLIDE)   BALLOON (FLOAT)   TSUNAMI (WAVE)",
+        "         MECHA (UNLOCK LV.4)   UFO (UNLOCK LV.6)",
+        "",
+        "ALL ZOMBIES DEAD (WITHOUT UFO)  ->  GAME OVER."
+    };
+    int y = 130;
+    for (int i = 0; i < (int)(sizeof lines / sizeof lines[0]); i++) {
+        if (lines[i][0]) centered(lines[i], 400, y, 17, i < 3 ? gold : WHITE);
+        y += 24;
+    }
+    centered("PRESS ANY KEY TO GO BACK", 400, 372, 16, lime);
 }
 
 // 主題圖示不依賴外部素材。
@@ -581,6 +614,9 @@ static void render_scene(const Game *g, bool paused)
     switch (g->state) {
     case GAME_STATE_MENU:
         menu(theme);
+        break;
+    case GAME_STATE_INSTRUCTIONS:
+        instructions();
         break;
     case GAME_STATE_THEME_SELECT:
         theme_menu(theme);
