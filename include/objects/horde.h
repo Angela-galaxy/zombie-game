@@ -32,8 +32,8 @@
 #define HORDE_START_X      200.0f   /* 開局時最前面那隻的 x */
 #define HORDE_GROUND_Y     370.0f   /* 地面 y（殭屍腳底的位置；對齊 renderer.c 的 STREET） */
 #define HORDE_ROW_SIZE     20       /* 每幾隻殭屍就新增一排 */
-#define HORDE_ROW_SPACING  28.0f    /* 排內相鄰兩隻的距離（殭屍寬 24，中間空 4 像素） */
-#define HORDE_ROW_BACK     56.0f    /* 每一排往後錯開的距離（2 個排距，錯開成階梯） */
+#define HORDE_ROW_SPACING  40.0f    /* 排內相鄰兩隻的距離（殭屍寬 24，中間空 16 像素） */
+#define HORDE_ROW_BACK     80.0f    /* 每一排往後錯開的距離（2 個排距，錯開成階梯） */
 #define HORDE_ROW_RISE     16.0f    /* 每一排抬高幾像素（階梯級差；第 2 排比第 1 排高 16） */
 
 /* 這段時間內發生的事件（給音效、特效、計分用）。
