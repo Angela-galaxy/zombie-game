@@ -989,10 +989,14 @@ static void power_wave(ThemeType theme,int x,int y,float t,float height,float fa
     for(int j=0;j<136;j+=3){
         float crest=expf(-.0013f*(j-25)*(j-25));
         int h=(int)((14+height*(.24f+.56f*crest)+4*sinf(t*7+j*.15f))*(1-j/175.f));
-        int edge=y-h;
+        // The crest follows the rider. Taper the wake back down to the street.
+        float tail = fmaxf(0.0f, (j - 34) / 101.0f);
+        int edge = y - h + (int)roundf((STREET - y)*tail*tail);
+        h = STREET - edge;
+        if (h <= 0) continue;
         DrawRectangle(x-j,edge,3,h,Fade(p[1],fade*.68f));
         DrawRectangle(x-j,edge,3,h/2,Fade(p[2],fade*.83f));
-        DrawRectangle(x-j,edge,3,5,Fade(p[theme==THEME_CHINESE_NEW_YEAR?5:4],fade));
+        DrawRectangle(x-j,edge,3,h<5?h:5,Fade(p[theme==THEME_CHINESE_NEW_YEAR?5:4],fade));
         if(h>14)DrawRectangle(x-j,edge+9+(int)(3*sinf(j*.13f-t*8)),3,2,Fade(p[3],fade));
     }
     // A curling lip and foam strands move independently of the body.
@@ -1107,7 +1111,9 @@ static void formation(const Game *g,ThemeType theme,float intro,float alpha)
                 int base=y+31+(i?(int)((z[-1].pos.y-z->pos.y)*u):0);
                 int h=21+(int)(energy*23+6*sinf((x+j)*.09f-t*8));
                 int xx=x+j-(i?1:10);
-                DrawRectangle(xx,base-h,2,h,Fade(p[1],alpha*.86f));
+                // Anchor every formation strip to the same ground pixel.
+                int edge = base - h;
+                DrawRectangle(xx,edge,2,STREET-edge,Fade(p[1],alpha*.86f));
                 DrawRectangle(xx,base-h,2,h*2/3,Fade(p[2],alpha));
                 DrawRectangle(xx,base-h,2,5,Fade(p[theme==1?5:4],alpha));
                 DrawRectangle(xx,base-h/2+(int)(3*cosf(phase+j*.2f)),2,2,p[3]);
