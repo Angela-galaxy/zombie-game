@@ -53,6 +53,7 @@ void game_start_level(Game* g, int level, ThemeType theme)
     g->currentTheme = theme;
     score_init(&g->score, li->targetScore, li->highDiffStart, li->highDiffEnd);
     horde_init(&g->horde);
+    horde_set_level_speed(&g->horde, level);   /* 越後面的關卡跑得越快（每關 +10，最多 310） */
     entity_manager_init(&g->entities);
     g->humanSpawnTimer = 1.5f;   /* 開關後 1.5 秒開始掉人 */
     g->time = 0.0f;              /* 每關重新計時 */
@@ -121,7 +122,9 @@ static void spawn_chunk(Game* g, float x)
     } else if (r < (highDiff ? 85 : 75)) {
         /* 炸彈：一半在地上、一半在空中吊掛 */
         bool inAir = (rand() % 2) == 0;
-        float y = inAir ? groundY - 150.0f - (float)(rand() % 80)
+        /* 空中地雷：底部離地約 80～159 像素。輕點小跳（頭頂約 98）偶爾碰到，
+         * 跳越高越容易碰到，按住跳到最高（頭頂約 187）一定碰得到 */
+        float y = inAir ? groundY - 104.0f - (float)(rand() % 80)
                         : groundY - BOMB_HEIGHT;
         entity_manager_spawn_bomb(em, x, y, inAir);
     } else if (r < 92) {
@@ -176,7 +179,8 @@ static void handle_collisions(Game* g)
         b->exploded = true;
         g->eventFlags |= GAME_EVT_BOMB;
         bool immune = bomb_immune(g);
-        if (!immune) horde_shrink(&g->horde, 1);
+        /* 碰到地雷的那隻消失，後面的往前補位；免疫形態無傷 */
+        if (!immune) horde_remove_at(&g->horde, horde_first_overlap(&g->horde, br));
         /* 記錄本幀炸彈事件（renderer 精確顯示：中心、實扣數、免疫抵擋） */
         if (frameEvents.bombCount < GAME_MAX_BOMB_EVENTS) {
             frameEvents.bombs[frameEvents.bombCount++] = (GameBombEvent){

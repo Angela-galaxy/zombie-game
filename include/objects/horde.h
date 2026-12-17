@@ -28,7 +28,9 @@
 #include "objects/human.h"
 
 #define HORDE_MAX_VISIBLE  40       /* 最多畫出／模擬幾隻（count 可以超過） */
-#define HORDE_RUN_SPEED    220.0f   /* 往右跑的速度（像素/秒） */
+#define HORDE_RUN_SPEED    220.0f   /* 第 1 關往右跑的速度（像素/秒） */
+#define HORDE_SPEED_PER_LEVEL 10.0f /* 每過一關加快多少（像素/秒）：第 10 關 = 310 */
+#define HORDE_MAX_RUN_SPEED 310.0f  /* 速度上限，再後面的關卡也不會更快 */
 #define HORDE_START_X      200.0f   /* 開局時最前面那隻的 x */
 #define HORDE_GROUND_Y     370.0f   /* 地面 y（殭屍腳底的位置；對齊 renderer.c 的 STREET） */
 #define HORDE_ROW_SIZE     20       /* 每幾隻殭屍就新增一排 */
@@ -78,7 +80,18 @@ void horde_init(Horde* h);
 void horde_grow(Horde* h, int n);
 
 /* 減少殭屍（被炸 -1；扣到 0 以下會歸零） */
+/* 依關卡設定跑速：第 1 關 HORDE_RUN_SPEED，每關 +HORDE_SPEED_PER_LEVEL，
+ * 最多 HORDE_MAX_RUN_SPEED。在 horde_init() 之後呼叫。 */
+void horde_set_level_speed(Horde* h, int level);
+
 void horde_shrink(Horde* h, int n);
+
+/* 移除第 index 隻殭屍（例如碰到地雷的那隻），後面的往前補位。
+ * index 不在畫面上的範圍時（例如 -1），照舊從隊尾少一隻。 */
+void horde_remove_at(Horde* h, int index);
+
+/* 第一隻碰到 r 的殭屍是第幾隻（0 = 帶頭）；都沒碰到回傳 -1 */
+int horde_first_overlap(const Horde* h, Rect r);
 
 /* 跳躍（玩家按跳鍵時呼叫）：最前面那隻在地上才有效，
  * 後面的排依序延遲跟跳。回傳是否真的起跳。 */
