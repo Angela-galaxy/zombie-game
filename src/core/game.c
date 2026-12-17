@@ -354,6 +354,26 @@ void game_update(Game* g, float dt)
     /* 在殭屍群前方生成金幣、炸彈、寶箱、地上的人 */
     spawn_ahead(g);
 
+    /* 炸彈掉落（第 7 關規則，組員B）：空中炸彈在殭屍群水平接近 120px 內
+     * 開始下落；落地恰好碰到殭屍 → 殭屍 -1（免疫形態無傷），沒碰到 → 純爆炸。
+     * 下落途中碰到殭屍則由下面的 handle_collisions 處理（同一套爆炸規則）。 */
+    for (int i = 0; i < g->entities.bombCount; i++) {
+        Bomb* b = &g->entities.bombs[i];
+        if (b->exploded || !b->inAir) continue;
+        if (!bomb_fall_update(b, &g->horde, g->horde.groundY, dt, g->currentLevel)) continue;
+        /* 落地爆炸：記錄事件給 renderer（與觸碰爆炸相同：中心、實扣數、免疫抵擋） */
+        bool immune = bomb_immune(g);
+        bool hit = horde_overlaps(&g->horde, bomb_rect(b));
+        if (frameEvents.bombCount < GAME_MAX_BOMB_EVENTS) {
+            frameEvents.bombs[frameEvents.bombCount++] = (GameBombEvent){
+                b->pos.x + BOMB_WIDTH / 2.0f,
+                b->pos.y + BOMB_HEIGHT / 2.0f,
+                (hit && !immune) ? 1 : 0
+            };
+        }
+        if (immune && hit) frameEvents.bombBlocked = true;
+    }
+
     /* 碰撞：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身 */
     handle_collisions(g);
 

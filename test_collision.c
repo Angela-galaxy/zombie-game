@@ -6,6 +6,8 @@
  * horde_overlaps_rect（粗篩＋逐隻 AABB）應正確排除。
  * horde_leader_overlaps：只有帶頭殭屍（members[0]）碰得到才觸發
  * （金幣／寶箱／技能道具／吃人用）。
+ * bomb_fall_update：空中炸彈掉落（第 7 關規則）——水平距離 ≤120px 觸發、
+ * 落地爆炸、落地碰到殭屍才扣、免疫形態無傷。
  */
 #include <stdio.h>
 #include "objects/horde.h"
@@ -76,25 +78,54 @@ int main(void)
            farHit, farHit ? "FAIL" : "OK");
     if (farHit) fail++;
 
-    /* ⑦ 帶頭判定：金幣在地面那隻（＝帶頭）頭上 → 帶頭碰到 */
+    /* ⑥ 空中炸彈掉落（第 7 關規則）：炸彈吊掛在殭屍群上方 150px（水平距離 0 ≤120）
+     *    → 觸發下落；落地爆炸、碰到殭屍 → -1；免疫形態（海嘯）→ 無傷 */
+    h.pos.x = 100.0f;   /* 帶頭 x=100（碰撞盒 100..124）；炸彈 x=100 → 水平距離 0 */
+    bomb_init(&b, 100.0f, 188.0f, true);   /* 離地 370-188=182px（吊掛高度範圍內） */
+    int countF = h.count;
+    bool fall1 = bomb_fall_update(&b, &h, h.groundY, 0.016f, 1);
+    bool ok6a = (b.falling && !b.exploded && !fall1);
+    printf("[6] 觸發下落：falling=%d、exploded=%d → %s\n",
+           b.falling, b.exploded, ok6a ? "OK" : "FAIL");
+    if (!ok6a) fail++;
+    bool fall2 = bomb_fall_update(&b, &h, h.groundY, 1.0f, 1);   /* 一步落地 */
+    bool ok6b = (fall2 && b.exploded && b.pos.y == h.groundY - BOMB_HEIGHT
+                 && h.count == countF - 1);
+    printf("[7] 落地爆炸：爆炸=%d、y=%.0f（地面 %.0f）、count %d→%d → %s\n",
+           b.exploded, b.pos.y, h.groundY - BOMB_HEIGHT, countF, h.count,
+           ok6b ? "OK" : "FAIL");
+    if (!ok6b) fail++;
+
+    /* ⑦ 免疫形態：海嘯 → 落地碰到也不扣 */
+    h.currentSkill = SKILL_TSUNAMI;
+    bomb_init(&b, 100.0f, 188.0f, true);
+    int countI = h.count;
+    bomb_fall_update(&b, &h, h.groundY, 1.0f, 1);
+    bool ok7 = (b.exploded && h.count == countI);
+    printf("[8] 免疫形態落地：爆炸=%d、count %d→%d → %s\n",
+           b.exploded, countI, h.count, ok7 ? "OK" : "FAIL");
+    if (!ok7) fail++;
+    h.currentSkill = SKILL_NONE;
+
+    /* ⑧ 帶頭判定：金幣在地面那隻（＝帶頭）頭上 → 帶頭碰到 */
     bool leaderHit = horde_leader_overlaps(&h, (Rect){ 105.0f, 340.0f, COIN_WIDTH, COIN_HEIGHT });
-    printf("[7] 帶頭碰到地面物件=%d（應為 1）→ %s\n",
+    printf("[9] 帶頭碰到地面物件=%d（應為 1）→ %s\n",
            leaderHit, leaderHit ? "OK" : "FAIL");
     if (!leaderHit) fail++;
 
-    /* ⑧ 帶頭限定：空中那隻（members[1]）碰到炸彈，但帶頭沒碰 →
+    /* ⑩ 帶頭限定：空中那隻（members[1]）碰到炸彈，但帶頭沒碰 →
      *    逐隻判定＝1（炸彈照爆），帶頭判定＝0（金幣／道具不吃） */
     Rect airRect = { 295.0f, 55.0f, COIN_WIDTH, COIN_HEIGHT };
     bool anyHit = horde_overlaps_rect(&h, airRect);
     bool leadHit = horde_leader_overlaps(&h, airRect);
-    printf("[8] 空中物件：逐隻=%d（應為 1）、帶頭=%d（應為 0）→ %s\n",
+    printf("[10] 空中物件：逐隻=%d（應為 1）、帶頭=%d（應為 0）→ %s\n",
            anyHit, leadHit, (anyHit && !leadHit) ? "OK" : "FAIL");
     if (!anyHit || leadHit) fail++;
 
-    /* ⑥ 全滅：helper 直接回 false */
+    /* ⑪ 全滅：helper 直接回 false */
     horde_shrink(&h, 100);
     bool emptyHit = horde_overlaps_rect(&h, bombRect);
-    printf("[6] 全滅後判定=%d（應為 0）→ %s\n",
+    printf("[11] 全滅後判定=%d（應為 0）→ %s\n",
            emptyHit, emptyHit ? "FAIL" : "OK");
     if (emptyHit) fail++;
 
