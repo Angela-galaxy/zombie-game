@@ -145,6 +145,20 @@ int main(void)
             if (game.eventFlags & GAME_EVT_COIN)      audio_play(SFX_COIN);
             if (game.eventFlags & GAME_EVT_CHEST)     audio_play(SFX_CHEST);
 
+            /* 精確事件接線（MERGE_GUIDE）：把本幀的飛碟槽位、免疫抵擋、
+             * 炸彈命中送到 renderer。接上後 renderer 關閉炸彈快照推估、
+             * 改用實際事件（光柱位置、護盾、損失數）。
+             * 注意：renderer_skill_events 會關閉快照推估，必須配套送出
+             * 炸彈命中資訊（下方迴圈），否則爆炸不會顯示。 */
+            const GameFrameEvents* fe = game_frame_events();
+            SkillType started = (game.eventFlags & GAME_EVT_SKILL_ON)
+                ? game.horde.currentSkill : SKILL_NONE;
+            renderer_skill_events(fe->ufoSpawnSlot, fe->bombBlocked, started);
+            for (int i = 0; i < fe->bombCount; i++) {
+                renderer_notify_bomb(fe->bombs[i].cx, fe->bombs[i].cy,
+                                     fe->bombs[i].lost);
+            }
+
             /* 組員 A 的 horde 事件計數器：本專案音效走 eventFlags，
              * 這裡每幀清空一次，避免計數無限累積 */
             (void)horde_take_events(&game.horde);

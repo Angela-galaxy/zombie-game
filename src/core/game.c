@@ -28,6 +28,12 @@ static bool bomb_immune(const Game* g)
     return false;
 }
 
+/* --- 精確事件資料（MERGE_GUIDE）：game.c 每幀記錄、main.c 透過
+ * game_frame_events() 讀取後轉交給 renderer。不修改 Game 結構。 --- */
+static GameFrameEvents frameEvents;
+
+const GameFrameEvents* game_frame_events(void) { return &frameEvents; }
+
 void game_init(Game* g)
 {
     memset(g, 0, sizeof(*g));
@@ -169,7 +175,17 @@ static void handle_collisions(Game* g)
         if (!horde_overlaps(&g->horde, br)) continue;  /* 逐隻精判 */
         b->exploded = true;
         g->eventFlags |= GAME_EVT_BOMB;
-        if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
+        bool immune = bomb_immune(g);
+        if (!immune) horde_shrink(&g->horde, 1);
+        /* 記錄本幀炸彈事件（renderer 精確顯示：中心、實扣數、免疫抵擋） */
+        if (frameEvents.bombCount < GAME_MAX_BOMB_EVENTS) {
+            frameEvents.bombs[frameEvents.bombCount++] = (GameBombEvent){
+                b->pos.x + BOMB_WIDTH / 2.0f,
+                b->pos.y + BOMB_HEIGHT / 2.0f,
+                immune ? 0 : 1
+            };
+        }
+        if (immune) frameEvents.bombBlocked = true;
     }
 
     /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方；只有帶頭殭屍碰得到） */
@@ -221,7 +237,11 @@ static void apply_skill_effects(Game* g, float dt)
         /* 光柱不斷變出新殭屍：每 0.5 秒 +1 */
         g->ufoTimer -= dt;
         if (g->ufoTimer <= 0.0f) {
+            int before = horde_visible_count(h);
             horde_grow(h, 1);
+            int after = horde_visible_count(h);
+            /* 新殭屍在隊尾；已達能見上限（無新槽位）時記 -1 */
+            frameEvents.ufoSpawnSlot = (after > before) ? after - 1 : -1;
             g->ufoTimer = 0.5f;
         }
         break;
@@ -281,6 +301,10 @@ void game_update(Game* g, float dt)
 
     /* 事件遮罩由 main.c 在每幀輸入處理之前清除（不在這裡清，
      * 否則 game_handle_input 剛設的 GAME_EVT_JUMP 會被過早清掉）。 */
+
+    /* 精確事件資料：每幀重新記錄（ufoSpawnSlot 預設 -1＝無新增） */
+    memset(&frameEvents, 0, sizeof(frameEvents));
+    frameEvents.ufoSpawnSlot = -1;
 
     bool hadSkill = g->horde.currentSkill != SKILL_NONE;
     g->time += dt;

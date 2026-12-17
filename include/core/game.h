@@ -38,6 +38,23 @@ typedef enum {
 #define TSUNAMI_LIFT_PER_WAVE  1.0f     /* 海嘯：浪高每單位讓殭屍群抬升幾像素（1:1 映射） */
 /* 氣球常數已移至 objects/horde.h（BALLOON_FLOAT_HEIGHT 等） */
 
+/* --- 精確事件資料（MERGE_GUIDE）：game.c 每幀記錄、main.c 讀取後
+ * 轉交給 renderer（飛碟光柱槽位、炸彈免疫抵擋、炸彈命中明細）。
+ * 不改 Game 結構本身；資料存在 game.c 內部，透過 game_frame_events() 讀取。 --- */
+#define GAME_MAX_BOMB_EVENTS  MAX_BOMBS   /* 單幀最多 MAX_BOMBS 顆炸彈可同時爆炸 */
+
+typedef struct {
+    float cx, cy;   /* 炸彈世界中心 */
+    int   lost;     /* 實扣殭屍數（免疫抵擋時記 0） */
+} GameBombEvent;
+
+typedef struct {
+    int  ufoSpawnSlot;   /* 飛碟光柱新增的槽位（-1 = 這幀無新增） */
+    bool bombBlocked;    /* 這幀有炸彈被免疫抵擋（渲染護盾用） */
+    int  bombCount;      /* 這幀實際命中的炸彈數 */
+    GameBombEvent bombs[GAME_MAX_BOMB_EVENTS];
+} GameFrameEvents;
+
 typedef struct {
     GameState     state;          /* 目前狀態 */
     int           currentLevel;   /* 目前第幾關（1 ~ NUM_LEVELS） */
@@ -79,5 +96,8 @@ bool game_is_cleared(const Game* g);
 
 /* 是否 Game Over？（全死且非飛碟技能期間） */
 bool game_is_game_over(const Game* g);
+
+/* 讀取本幀精確事件資料（game_update() 之後呼叫；僅 PLAYING 期間有效） */
+const GameFrameEvents* game_frame_events(void);
 
 #endif /* GAME_H */
