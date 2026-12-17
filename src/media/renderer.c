@@ -1269,8 +1269,10 @@ static void playing(const Game *g, const ThemeInfo *art, ThemeType theme)
 
     // 核心目前以 (0,0) 初始化整群，尚未指定出生點。
 #ifdef HORDE_MAX_VISIBLE
-    // 組長分支已有逐隻座標與疊放規則，不在 Renderer 重算物理。
-    for (int i=0; i<h->count && i<HORDE_MAX_VISIBLE; ++i) {
+    // 組長分支已有逐隻座標與階梯隊形規則，不在 Renderer 重算物理。
+    // 由後排往前排倒序繪製：前排後畫、蓋在後排之上，階梯遮擋才正確。
+    int nDraw = h->count < HORDE_MAX_VISIBLE ? h->count : HORDE_MAX_VISIBLE;
+    for (int i=nDraw-1; i>=0; --i) {
         const Zombie *z=&h->members[i];
         int x=(int)roundf(view_x(z->pos.x)), y=(int)roundf(z->pos.y);
         if (x < -24 || x >= WIDTH) continue;

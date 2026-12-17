@@ -9,13 +9,13 @@
  *   全死      → Game Over（飛碟技能期間豁免）
  *
  * 移動：整群以 HORDE_RUN_SPEED 自動往右跑（鏡頭跟著 pos.x 走）。
- * 排列：目前是單排，一隻跟在一隻後面（HORDE_STACK_MAX = 1）。
- * 疊放（保留中，想恢復把 HORDE_STACK_MAX 改成 2）：每一「排」最多疊 HORDE_STACK_MAX 隻，
- *       上面那隻踩在下面那隻頭上，並往後錯開 HORDE_STACK_SHIFT 像素，讓玩家看得出有兩隻。
- *       排列順序：0 = 第 1 排下層、1 = 第 1 排上層、2 = 第 2 排下層……
- *       （繪製時請先畫下層再畫上層，上層才會蓋在前面）
- * 跳躍：依序跟跳——最前面那排先跳，後面每排在「跑到同一個 x 位置」時才跳；
- *       同一排上下兩隻一起跳，疊放不會散掉。
+ * 排列：階梯陣列——每 HORDE_ROW_SIZE 隻新增一排；每一排往後錯開
+ *       HORDE_ROW_BACK 像素、並抬高 HORDE_ROW_RISE 像素，形成往後延伸的階梯。
+ *       排列順序：0..HORDE_ROW_SIZE-1 = 第 1 排（前排、踩地面）、
+ *       接下來 HORDE_ROW_SIZE 隻 = 第 2 排（往後一步、高一步）……
+ *       （繪製順序：先畫後排、再畫前排，讓前排蓋在後排之上）
+ * 跳躍：依序跟跳——每隻依「落後帶頭的距離 ÷ 跑速」延遲起跳，
+ *       整群在同一個 x 位置依序起跳。
  */
 #ifndef HORDE_H
 #define HORDE_H
@@ -31,11 +31,10 @@
 #define HORDE_RUN_SPEED    220.0f   /* 往右跑的速度（像素/秒） */
 #define HORDE_START_X      200.0f   /* 開局時最前面那隻的 x */
 #define HORDE_GROUND_Y     370.0f   /* 地面 y（殭屍腳底的位置；對齊 renderer.c 的 STREET） */
-#define HORDE_SPACING      40.0f    /* 殭屍之間的距離（隻數少時；殭屍寬 24，所以中間空 16 像素） */
-#define HORDE_MAX_LENGTH   560.0f   /* 隊伍最長幾像素；排數多時自動擠緊 */
-#define HORDE_STACK_MAX    1        /* 每排最多疊幾隻（1 = 不疊，單排跟在後面；2 = 兩層疊放） */
-#define HORDE_STACK_RISE   24.0f    /* 上層比下層高幾像素（< ZOMBIE_HEIGHT，稍微重疊） */
-#define HORDE_STACK_SHIFT  8.0f     /* 上層往後錯開幾像素（讓兩隻都看得到） */
+#define HORDE_ROW_SIZE     20       /* 每幾隻殭屍就新增一排 */
+#define HORDE_ROW_SPACING  28.0f    /* 排內相鄰兩隻的距離（殭屍寬 24，中間空 4 像素） */
+#define HORDE_ROW_BACK     56.0f    /* 每一排往後錯開的距離（2 個排距，錯開成階梯） */
+#define HORDE_ROW_RISE     16.0f    /* 每一排抬高幾像素（階梯級差；第 2 排比第 1 排高 16） */
 
 /* 這段時間內發生的事件（給音效、特效、計分用）。
  * 殭屍群在各函式裡累加，呼叫 horde_take_events() 取出並歸零。 */
@@ -63,7 +62,7 @@ typedef struct {
     bool      onGround;       /* 最前面那隻是否在地面上 */
     float     groundY;        /* 地面 y */
 
-    Zombie    members[HORDE_MAX_VISIBLE]; /* 看得到的殭屍（順序見上方「疊放」說明） */
+    Zombie    members[HORDE_MAX_VISIBLE]; /* 看得到的殭屍（順序見上方「排列」說明：0..19 前排、20..39 後排） */
 
     /* --- 技能（變身）狀態 --- */
     SkillType currentSkill;   /* 目前形態；SKILL_NONE = 一般 */
@@ -132,12 +131,10 @@ bool horde_overlaps_rect(const Horde* h, Rect r);
 /* 畫面上看得到幾隻（＝ min(count, HORDE_MAX_VISIBLE)） */
 int horde_visible_count(const Horde* h);
 
-/* 目前的排距（排數越多越擠） */
-float horde_spacing(const Horde* h);
-
-/* 第 i 隻在第幾排（0 = 最前面）、第幾層（0 = 下層、1 = 上層） */
-int horde_slot_column(int i);
-int horde_slot_layer(int i);
+/* 第 i 隻在第幾排（0 = 最前排，每排 HORDE_ROW_SIZE 隻）、
+ * 在排內第幾個位置（0 = 該排最前面） */
+int horde_slot_row(int i);
+int horde_slot_index(int i);
 
 /* 殭屍群是否全滅？（Game Over 判定用） */
 bool horde_is_empty(const Horde* h);

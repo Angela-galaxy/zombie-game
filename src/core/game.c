@@ -266,7 +266,7 @@ static void apply_skill_effects(Game* g, float dt)
     case SKILL_TSUNAMI:
         /* 按住維持浪高：按住浪上升、放開浪下降；浪歸零 → 技能提前結束。
          * 踩浪期間殭屍群隨浪升高：浪高 1:1 映射為抬升像素（game.h 常數），
-         * 上層再疊一個堆疊高度；技能結束後 onGround 是 false →
+         * 後排再疊一個階梯級差；技能結束後 onGround 是 false →
          * 靠重力自然落回地面 */
         g->waveHeight += (g->hold ? 80.0f : -50.0f) * dt;
         if (g->waveHeight > 100.0f) g->waveHeight = 100.0f;
@@ -279,7 +279,7 @@ static void apply_skill_effects(Game* g, float dt)
             for (int i = 0; i < visible; i++) {
                 Zombie* z = &h->members[i];
                 float targetY = h->groundY - ZOMBIE_HEIGHT - lift
-                              - (float)horde_slot_layer(i) * HORDE_STACK_RISE;
+                              - (float)horde_slot_row(i) * HORDE_ROW_RISE;
                 float_place(z, targetY);
             }
         }
