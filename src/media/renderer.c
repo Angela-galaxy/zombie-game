@@ -700,7 +700,7 @@ void renderer_skill_events(int slot,bool blocked,SkillType started)
 static void observe_bombs(const Game *g)
 {
     if(g->state==GAME_STATE_PAUSED)return;
-    bool end=g->state==GAME_STATE_GAME_OVER||g->state==GAME_STATE_LEVEL_CLEAR;
+    bool end=g->state==GAME_STATE_GAME_OVER||g->state==GAME_STATE_LEVEL_CLEAR||g->state==GAME_STATE_GAME_COMPLETE;
     if(!end && g->state!=GAME_STATE_PLAYING){
         memset(&fx,0,sizeof fx);
         return;
@@ -1426,7 +1426,7 @@ static void render_scene(const Game *g, bool paused)
     const ThemeInfo *art = theme_get(theme);
     static const ThemeInfo blank = {0};
     if (!art) art = &blank;
-    bool ending=g->state==GAME_STATE_GAME_OVER||g->state==GAME_STATE_LEVEL_CLEAR;
+    bool ending=g->state==GAME_STATE_GAME_OVER||g->state==GAME_STATE_LEVEL_CLEAR||g->state==GAME_STATE_GAME_COMPLETE;
     if (!paused && !ending) update_camera(g);
     stableCameraX=camX;
     if (!ending) camX+=roundf(2.5f*sinf(fx.shake*126)*fx.shake/.16f);
@@ -1481,6 +1481,21 @@ static void render_scene(const Game *g, bool paused)
         centered(TextFormat("LEVEL %02d    /    SCORE %d    /    HORDE %d",
                             g->currentLevel, g->score.coins, g->horde.count),
                  400, 246, 22, WHITE);
+        draw_blasts(theme);
+        debug_overlay(g);
+        break;
+    }
+    case GAME_STATE_GAME_COMPLETE: {
+        /* 全部關卡通過：專屬 COMPLETE 畫面（沿用過關面板的版面風格） */
+        DrawRectangle(0, 0, WIDTH, HEIGHT, Fade(ink, 0.62f));
+        DrawRectangle(112,99,576,249,theme==THEME_FINAL_EXAM ? (Color){55,38,52,255} :
+                      theme==THEME_CHRISTMAS ? DARKGREEN : MAROON);
+        DrawRectangleLinesEx((Rectangle){119,106,562,235},3,gold);
+        centered("SPACE / CLICK   MENU",400,298,18,gold);
+        title("COMPLETE!", 126, 56, lime);
+        centered(TextFormat("ALL %d LEVELS CLEARED!", NUM_LEVELS), 400, 196, 22, WHITE);
+        centered(TextFormat("SCORE %d    /    HORDE %d", g->score.coins, g->horde.count),
+                 400, 236, 20, WHITE);
         draw_blasts(theme);
         debug_overlay(g);
         break;

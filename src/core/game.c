@@ -363,7 +363,9 @@ void game_update(Game* g, float dt)
 
     /* 過關／Game Over 判定 */
     if (score_is_cleared(&g->score)) {
-        g->state = GAME_STATE_LEVEL_CLEAR;
+        /* 最後一關過關 → 專屬 COMPLETE 畫面；其他關卡 → 一般過關畫面 */
+        g->state = (g->currentLevel >= NUM_LEVELS) ? GAME_STATE_GAME_COMPLETE
+                                                   : GAME_STATE_LEVEL_CLEAR;
     } else if (game_is_game_over(g)) {
         g->state = GAME_STATE_GAME_OVER;
     }

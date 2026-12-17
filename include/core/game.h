@@ -21,7 +21,8 @@ typedef enum {
     GAME_STATE_PAUSED,          /* 暫停中（場景凍結，覆蓋暫停面板） */
     GAME_STATE_LEVEL_CLEAR,     /* 過關畫面 */
     GAME_STATE_GAME_OVER,       /* 結束畫面 */
-    GAME_STATE_INSTRUCTIONS    /* 遊戲說明（主選單按 I 進入） */
+    GAME_STATE_INSTRUCTIONS,    /* 遊戲說明（主選單按 I 進入） */
+    GAME_STATE_GAME_COMPLETE    /* 全部關卡通過（最後一關過關後的 COMPLETE 畫面） */
 } GameState;
 
 /* --- 事件旗標：game_update()／game_handle_input() 每幀設定，

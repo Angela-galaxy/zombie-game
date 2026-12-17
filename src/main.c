@@ -7,6 +7,7 @@
  *   PLAYING ⇄ PAUSED（按 P 暫停／繼續）
  *   PLAYING → 積分達標 → LEVEL_CLEAR →（按空白）→ 下一關 THEME_SELECT
  *   PLAYING → 全滅 → GAME_OVER →（按空白）→ MENU
+ *   PLAYING → 破完最後一關 → GAME_COMPLETE →（按空白）→ MENU
  */
 #include <raylib.h>
 #include "core/game.h"
@@ -66,6 +67,14 @@ static bool handle_menu_state(Game* g, const InputState* in)
         if (in->jumpPressed) {
             g->state = GAME_STATE_MENU;
             g->currentLevel = 1;   /* 重新開始：回到第 1 關 */
+        }
+        return true;
+
+    case GAME_STATE_GAME_COMPLETE:
+        /* 全部關卡通過：按空白回主選單，重新開始時回到第 1 關 */
+        if (in->jumpPressed) {
+            g->state = GAME_STATE_MENU;
+            g->currentLevel = 1;
         }
         return true;
 

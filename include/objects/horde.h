@@ -31,8 +31,8 @@
 #define HORDE_RUN_SPEED    220.0f   /* 往右跑的速度（像素/秒） */
 #define HORDE_START_X      200.0f   /* 開局時最前面那隻的 x */
 #define HORDE_GROUND_Y     370.0f   /* 地面 y（殭屍腳底的位置；對齊 renderer.c 的 STREET） */
-#define HORDE_SPACING      28.0f    /* 殭屍之間的距離（隻數少時；殭屍寬 24，所以中間空 4 像素） */
-#define HORDE_MAX_LENGTH   280.0f   /* 隊伍最長幾像素；排數多時自動擠緊 */
+#define HORDE_SPACING      40.0f    /* 殭屍之間的距離（隻數少時；殭屍寬 24，所以中間空 16 像素） */
+#define HORDE_MAX_LENGTH   560.0f   /* 隊伍最長幾像素；排數多時自動擠緊 */
 #define HORDE_STACK_MAX    1        /* 每排最多疊幾隻（1 = 不疊，單排跟在後面；2 = 兩層疊放） */
 #define HORDE_STACK_RISE   24.0f    /* 上層比下層高幾像素（< ZOMBIE_HEIGHT，稍微重疊） */
 #define HORDE_STACK_SHIFT  8.0f     /* 上層往後錯開幾像素（讓兩隻都看得到） */
