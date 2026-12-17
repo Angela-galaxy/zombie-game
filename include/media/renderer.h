@@ -23,4 +23,16 @@ void renderer_render_game(const Game* g);
 /* 每幀結束：換頁顯示 */
 void renderer_end_frame(void);
 
+Rectangle renderer_theme_card(ThemeType theme);
+Rectangle renderer_help_button(void);
+Rectangle renderer_back_button(void);
+void renderer_draw_help(ThemeType theme);
+void renderer_draw_tutorial(ThemeType theme);
+
+/* After collision, before drawing. World center and actual count removed. */
+// Optional: supply actual core events once before drawing each updated frame.
+void renderer_skill_events(int spawnedSlot,bool blocked,SkillType started);
+void renderer_bomb_contact(float x,float y,int lost,Rectangle hit);
+void renderer_notify_bomb(float centerX,float centerY,int lost);
+
 #endif /* RENDERER_H */

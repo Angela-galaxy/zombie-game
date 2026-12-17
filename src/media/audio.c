@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #ifdef AUDIO_TEST
 // 單獨編譯此檔，使用可重現的模擬音訊裝置，不依賴素材。
@@ -32,16 +33,18 @@ static Sound test_sound(const char *path)
 #define SetMusicVolume(m,v) (levels[(m).frameCount] = (v))
 #define SetSoundVolume(s,v) (levels[(s).frameCount] = (v))
 #define PlayMusicStream(m) (++plays)
+#define PauseMusicStream(m) ((void)0)
+#define ResumeMusicStream(m) ((void)0)
 #define UpdateMusicStream(m) (++updates)
 #define StopMusicStream(m) ((void)0)
+#define PauseMusicStream(m) ((void)0)
+#define ResumeMusicStream(m) ((void)0)
 #define PlaySound(s) (lastClip = (s).frameCount)
 #define UnloadSound(s) (++releases)
 #define UnloadMusicStream(m) (++releases)
 #endif
 
-// 共用標頭尚待確認，先在此定義新增的入口。
-void audio_update(void);
-void audio_set_theme(ThemeType theme);
+// Volume controls.
 void audio_set_master_volume(float value);
 void audio_set_music_volume(float value);
 void audio_set_ambience_volume(float value);
@@ -66,8 +69,38 @@ static Track music = {.volume = 0.4f};
 static Track ambience = {.volume = 0.2f};
 static float masterVolume = 1.0f, sfxVolume = 0.8f;
 static Sound shared[SFX_COUNT], themed[SFX_COUNT];
+static Sound skillCues[SKILL_COUNT];
 static int currentTheme = -1;
 static bool ready;
+static bool suspended;
+static float duck, mixGain=1;
+#ifndef AUDIO_TEST
+// Very short, separate voices. Never re-pitch or interrupt a collectible cue.
+static Sound notice[3];
+static float cooldown[SFX_COUNT];
+#endif
+void audio_feedback(int kind)
+{
+#ifndef AUDIO_TEST
+    if(!ready || suspended || kind<0 || kind>2 || !IsAudioDeviceReady())return;
+    if(!IsSoundValid(notice[kind])){
+        short data[9600];
+        for(int i=0;i<9600;i++){
+            float t=i/48000.f;
+            float freq=kind==0?700+1500*t:kind==1?780:540-1000*t;
+            data[i]=(short)(5400*fminf(1,t*180)*expf(-20*t)*
+                (sinf(2*PI*freq*t)+.29f*sinf(4*PI*freq*t)));
+        }
+        notice[kind]=LoadSoundFromWave((Wave){9600,48000,16,1,data});
+    }
+    if(IsSoundValid(notice[kind])){
+        SetSoundVolume(notice[kind],sfxVolume*(kind==0?.39f:.8f));
+        PlaySound(notice[kind]);
+    }
+#else
+    (void)kind;
+#endif
+}
 
 static bool active(void)
 {
@@ -106,6 +139,8 @@ void audio_set_sfx_volume(float value)
 {
     sfxVolume = volume_limit(value);
     if (!active()) return;
+    for(int i=1;i<SKILL_COUNT;i++)
+        if(IsSoundValid(skillCues[i]))SetSoundVolume(skillCues[i],sfxVolume);
     for (int i = 0; i < SFX_COUNT; ++i) {
         if (IsSoundValid(shared[i])) SetSoundVolume(shared[i], sfxVolume);
         if (IsSoundValid(themed[i])) SetSoundVolume(themed[i], sfxVolume);
@@ -131,6 +166,7 @@ static bool start_track(Track *track, const char *path, bool restart)
         if (restart) {
             StopMusicStream(track->stream);
             PlayMusicStream(track->stream);
+            if (suspended) PauseMusicStream(track->stream);
         }
         return true;
     }
@@ -149,12 +185,33 @@ static bool start_track(Track *track, const char *path, bool restart)
     track->path = copy;
     SetMusicVolume(next, track->volume);
     PlayMusicStream(next);
+    if (suspended) PauseMusicStream(next);
     return true;
+}
+
+void audio_set_paused(bool paused)
+{
+    if (!active() || suspended == paused) return;
+    suspended = paused;
+    Track *tracks[] = { &music, &ambience };
+    for (int i=0; i<2; ++i) {
+        if (!tracks[i]->path) continue;
+        if (paused) PauseMusicStream(tracks[i]->stream);
+        else ResumeMusicStream(tracks[i]->stream);
+    }
 }
 
 void audio_update(void)
 {
-    if (!active()) return;
+    if (!active() || suspended) return;
+    #ifndef AUDIO_TEST
+    float dt=fminf(GetFrameTime(),.1f);
+    for(int i=0;i<SFX_COUNT;i++)cooldown[i]=fmaxf(0,cooldown[i]-dt);
+    duck=fmaxf(0,duck-dt);
+    float target=duck>0?.48f:1;
+    mixGain+=(target-mixGain)*(1-expf(-dt*(duck>0?46:7)));
+    if(music.path)SetMusicVolume(music.stream,music.volume*mixGain);
+#endif
     if (music.path) UpdateMusicStream(music.stream);
     if (ambience.path) UpdateMusicStream(ambience.stream);
 }
@@ -187,6 +244,22 @@ void audio_init(void)
     load_effects(shared, "assets/audio");
 }
 
+static void clear_skill_cues(void)
+{
+    for(int i=1;i<SKILL_COUNT;i++){
+        if(active() && IsSoundValid(skillCues[i]))UnloadSound(skillCues[i]);
+        skillCues[i]=(Sound){0};
+    }
+}
+
+void audio_play_skill(SkillType skill)
+{
+    if(!active() || suspended || skill<=SKILL_NONE || skill>=SKILL_COUNT)return;
+    duck=.72f;
+    if(IsSoundValid(skillCues[skill])) PlaySound(skillCues[skill]);
+    else audio_play(SFX_SKILL);
+}
+
 void audio_set_theme(ThemeType theme)
 {
     if (!active()) return;
@@ -197,8 +270,19 @@ void audio_set_theme(ThemeType theme)
     char dir[64], path[128];
     snprintf(dir, sizeof dir, "assets/%s/audio", folders[theme]);
     if (currentTheme != (int)theme) {
+#ifndef AUDIO_TEST
+        memset(cooldown,0,sizeof cooldown);
+#endif
+        duck=0;mixGain=1;
         release_effects(themed);
         load_effects(themed, dir);
+        clear_skill_cues();
+        static const char *const names[SKILL_COUNT]={"","dragon","balloon","tsunami","mecha","ufo"};
+        for(int i=1;i<SKILL_COUNT;i++){
+            snprintf(path,sizeof path,"%s/skills/%s.wav",dir,names[i]);
+            if(FileExists(path))skillCues[i]=LoadSound(path);
+            if(IsSoundValid(skillCues[i]))SetSoundVolume(skillCues[i],sfxVolume);
+        }
         currentTheme = (int)theme;
     }
     // 缺少某一軌時只靜音該軌，避免留下上一個主題的聲音。
@@ -210,9 +294,14 @@ void audio_set_theme(ThemeType theme)
 
 void audio_play(SoundId id)
 {
-    if (!active() || (unsigned)id >= SFX_COUNT) return;
+    if (!active() || suspended || (unsigned)id >= SFX_COUNT) return;
     // 播放時才選擇備用音效，兩組資源各自釋放一次。
     Sound clip = IsSoundValid(themed[id]) ? themed[id] : shared[id];
+    #ifndef AUDIO_TEST
+    if(cooldown[id]>0)return;
+    cooldown[id]=.065f;
+    if(IsSoundValid(clip))SetSoundVolume(clip,sfxVolume*(duck>0?.63f:.84f));
+#endif
     if (IsSoundValid(clip)) PlaySound(clip);
 }
 
@@ -227,11 +316,35 @@ void audio_stop_music(void)
     stop_track(&music);
 }
 
+void audio_pause_music(void)
+{
+    if (!active()) return;
+    if (music.path) PauseMusicStream(music.stream);
+    if (ambience.path) PauseMusicStream(ambience.stream);
+}
+
+void audio_resume_music(void)
+{
+    if (!active()) return;
+    if (music.path) ResumeMusicStream(music.stream);
+    if (ambience.path) ResumeMusicStream(ambience.stream);
+}
+
 void audio_close(void)
 {
+    suspended = false;
+    duck=0;mixGain=1;
+#ifndef AUDIO_TEST
+    for(int i=0;i<3;i++){
+        if(IsSoundValid(notice[i]))UnloadSound(notice[i]);
+        notice[i]=(Sound){0};
+    }
+    memset(cooldown,0,sizeof cooldown);
+#endif
     stop_track(&music);
     stop_track(&ambience);
     release_effects(themed);
+    clear_skill_cues();
     release_effects(shared);
     currentTheme = -1;
     ready = false;

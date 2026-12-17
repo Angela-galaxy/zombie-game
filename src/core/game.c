@@ -11,6 +11,8 @@
 #define COIN_VALUE   10        /* 每枚金幣的值（＝積分） */
 #define EAT_SCORE    5         /* 吃 1 個人給幾分 */
 
+/* 海嘯常數定義在 game.h（TSUNAMI_LIFT_PER_WAVE）；氣球常數在 horde.h */
+
 /* --- 碰撞盒小工具 --- */
 static Rect coin_rect(const Coin* c)     { Rect r = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };   return r; }
 static Rect bomb_rect(const Bomb* b)     { Rect r = { b->pos.x, b->pos.y, BOMB_WIDTH, BOMB_HEIGHT };   return r; }
@@ -134,55 +136,78 @@ static void spawn_ahead(Game* g)
     }
 }
 
-/* 碰撞判定：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身 */
+/* 碰撞判定：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身
+ *
+ * ★ 金幣、寶箱、技能道具：只有帶頭的殭屍碰到才算（horde_leader_overlaps）。
+ * ★ 炸彈：任何一隻碰到都算（horde_overlaps），跳過了不會被炸；
+ *   先用 horde_get_rect()（整群併集盒）快速排除，再逐隻精判。
+ *   不能只用併集盒：殭屍群是延遲跟跳的，前排在空中時後排還在地面，
+ *   併集盒會橫跨一整條「地面高度帶」——前排跳過地面炸彈時，
+ *   炸彈會和這條帶重疊而誤判爆炸（明明跳過卻被扣殭屍）。 */
 static void handle_collisions(Game* g)
 {
     if (horde_is_empty(&g->horde)) return;   /* 全滅了就不用判碰撞 */
+    Rect hr = horde_get_rect(&g->horde);     /* 炸彈快速排除用 */
     EntityManager* em = &g->entities;
 
     /* 金幣：碰到 → collected、分數 +value（只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
-        if (!c->collected && horde_leader_overlaps(&g->horde, coin_rect(c))) {
-            c->collected = true;
-            score_add(&g->score, c->value);
-        }
+        if (c->collected) continue;
+        if (!horde_leader_overlaps(&g->horde, coin_rect(c))) continue;
+        c->collected = true;
+        score_add(&g->score, c->value);
+        g->eventFlags |= GAME_EVT_COIN;
     }
 
     /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1（任何一隻碰到都觸發） */
     for (int i = 0; i < em->bombCount; i++) {
         Bomb* b = &em->bombs[i];
-        if (!b->exploded && horde_overlaps_rect(&g->horde, bomb_rect(b))) {
-            b->exploded = true;
-            if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
-        }
+        if (b->exploded) continue;
+        Rect br = bomb_rect(b);
+        if (!physics_rect_overlap(hr, br)) continue;   /* 快速排除 */
+        if (!horde_overlaps(&g->horde, br)) continue;  /* 逐隻精判 */
+        b->exploded = true;
+        g->eventFlags |= GAME_EVT_BOMB;
+        if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
     }
 
     /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方；只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
-        if (!c->opened && horde_leader_overlaps(&g->horde, chest_rect(c))) {
-            c->opened = true;
-            c->openTimer = 0.0f;
-            SkillType t = powerup_random_unlocked(g->currentLevel);
-            if (t != SKILL_NONE) {
-                entity_manager_spawn_pickup(em, c->pos.x + 50.0f, c->pos.y, t);
-            }
+        if (c->opened) continue;
+        if (!horde_leader_overlaps(&g->horde, chest_rect(c))) continue;
+        c->opened = true;
+        c->openTimer = 0.0f;
+        g->eventFlags |= GAME_EVT_CHEST;
+        SkillType t = powerup_random_unlocked(g->currentLevel);
+        if (t != SKILL_NONE) {
+            entity_manager_spawn_pickup(em, c->pos.x + 50.0f, c->pos.y, t);
         }
     }
 
     /* 技能道具：碰到 → 變身（啟動技能倒數；只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
-        if (!p->collected && horde_leader_overlaps(&g->horde, pickup_rect(p))) {
-            p->collected = true;
-            const SkillInfo* info = powerup_get_info(p->type);
-            horde_activate_skill(&g->horde, p->type,
-                                 info ? info->duration : SKILL_DURATION);
-            g->ufoTimer = 0.5f;      /* 飛碟光柱重新計時 */
-            g->waveHeight = 60.0f;   /* 海嘯初始浪高 */
-        }
+        if (p->collected) continue;
+        if (!horde_leader_overlaps(&g->horde, pickup_rect(p))) continue;
+        p->collected = true;
+        const SkillInfo* info = powerup_get_info(p->type);
+        horde_activate_skill(&g->horde, p->type,
+                             info ? info->duration : SKILL_DURATION);
+        g->eventFlags |= GAME_EVT_SKILL_ON;
+        g->ufoTimer = 0.5f;      /* 飛碟光柱重新計時 */
+        g->waveHeight = 60.0f;   /* 海嘯初始浪高 */
     }
+}
+
+/* 飄浮定位（氣球／海嘯共用）：把殭屍放到指定高度、垂直速度歸零、標記為空中。
+ * 技能結束時 onGround 是 false → 靠重力自然落回地面 */
+static void float_place(Zombie* z, float targetY)
+{
+    z->pos.y = targetY;
+    z->vel.y = 0.0f;
+    z->onGround = false;
 }
 
 /* 技能效果：在 horde_update() 之後呼叫（直接微調殭屍群的狀態） */
@@ -219,11 +244,24 @@ static void apply_skill_effects(Game* g, float dt)
         break;
 
     case SKILL_TSUNAMI:
-        /* 按住維持浪高：按住浪上升、放開浪下降；浪歸零 → 技能提前結束 */
+        /* 按住維持浪高：按住浪上升、放開浪下降；浪歸零 → 技能提前結束。
+         * 踩浪期間殭屍群隨浪升高：浪高 1:1 映射為抬升像素（game.h 常數），
+         * 上層再疊一個堆疊高度；技能結束後 onGround 是 false →
+         * 靠重力自然落回地面 */
         g->waveHeight += (g->hold ? 80.0f : -50.0f) * dt;
         if (g->waveHeight > 100.0f) g->waveHeight = 100.0f;
         if (g->waveHeight <= 0.0f) {
+            g->waveHeight = 0.0f;
             horde_activate_skill(h, SKILL_NONE, 0.0f);   /* 浪沒了 → 變回一般形態 */
+        } else {
+            float lift = g->waveHeight * TSUNAMI_LIFT_PER_WAVE;
+            int visible = horde_visible_count(h);
+            for (int i = 0; i < visible; i++) {
+                Zombie* z = &h->members[i];
+                float targetY = h->groundY - ZOMBIE_HEIGHT - lift
+                              - (float)horde_slot_layer(i) * HORDE_STACK_RISE;
+                float_place(z, targetY);
+            }
         }
         break;
 
@@ -241,9 +279,18 @@ void game_update(Game* g, float dt)
 {
     if (g->state != GAME_STATE_PLAYING) return;
 
+    /* 事件遮罩由 main.c 在每幀輸入處理之前清除（不在這裡清，
+     * 否則 game_handle_input 剛設的 GAME_EVT_JUMP 會被過早清掉）。 */
+
+    bool hadSkill = g->horde.currentSkill != SKILL_NONE;
     g->time += dt;
     horde_update(&g->horde, dt);   /* 殭屍群移動、跳躍、重力 */
     apply_skill_effects(g, dt);    /* 技能效果（飛碟生殭屍、龍滑翔、氣球飄浮、海嘯浪） */
+    /* 這一幀開始前有技能、結束後變回一般形態 → 技能結束通知
+     * （倒數歸零與海嘯浪歸零提前結束都涵蓋在內） */
+    if (hadSkill && g->horde.currentSkill == SKILL_NONE) {
+        g->eventFlags |= GAME_EVT_SKILL_OFF;
+    }
 
     /* 人：動畫、從天空墜落 */
     for (int i = 0; i < g->entities.humanCount; i++) {
@@ -263,7 +310,10 @@ void game_update(Game* g, float dt)
 
     /* 吃人：碰到的人消失、殭屍 +1、每隻 +EAT_SCORE 分 */
     int eaten = horde_eat_humans(&g->horde, g->entities.humans, g->entities.humanCount);
-    if (eaten > 0) score_add(&g->score, eaten * EAT_SCORE);
+    if (eaten > 0) {
+        score_add(&g->score, eaten * EAT_SCORE);
+        g->eventFlags |= GAME_EVT_EAT;
+    }
 
     /* 定時生成墜落的人：每 2～4 秒掉 1～2 個人，
      * 出生在殭屍群前方不遠處、畫面上方（y = -50），慢慢飄下來讓玩家跳起來接 */
@@ -298,8 +348,15 @@ void game_handle_input(Game* g, bool jump, bool hold)
 {
     if (g->state != GAME_STATE_PLAYING) return;
 
+    /* 按住 → 放開：還在上升的話變小跳（長按＝高跳、短按＝小跳） */
+    if (g->hold && !hold) horde_release_jump(&g->horde);
     g->hold = hold;   /* 記錄按住狀態（龍滑翔／氣球下降／海嘯維持浪高用） */
-    if (jump) horde_jump(&g->horde);   /* 依序跟跳 */
+
+    /* 海嘯期間禁止跳躍：衝浪模式完全交給浪控制（浪高 > 0＝正在踩浪） */
+    bool ridingWave = (g->horde.currentSkill == SKILL_TSUNAMI) && (g->waveHeight > 0.0f);
+    if (jump && !ridingWave && horde_jump(&g->horde)) {
+        g->eventFlags |= GAME_EVT_JUMP;   /* 真的起跳才算 */
+    }
 }
 
 bool game_is_cleared(const Game* g)
