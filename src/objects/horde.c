@@ -32,18 +32,24 @@ static void sync_members(Horde* h)
         if (i < visible) {
             if (!z->alive) {
                 zombie_init(z, slot_x(h, i), slot_ground(h, i) - ZOMBIE_HEIGHT, i);
-                /* 疊到上層時跟下層同步：下層在空中就跟著它的高度與速度，
-                 * 下層排了跳躍就一起排，疊放才不會散 */
-                if (horde_slot_layer(i) > 0) {
-                    const Zombie* below = &h->members[i - 1];
-                    if (!below->onGround) {
-                        z->pos.y = below->pos.y - HORDE_STACK_RISE;
-                        z->vel.y = below->vel.y;
+                /* 新來的殭屍跟著前一隻的高度與狀態出現（i = 0 沒有前一隻，就站在地上）：
+                 * 氣球懸浮、龍滑翔、海嘯踩浪、跳到一半時，新殭屍不會孤單地留在地板上。
+                 * 疊放（上層）：踩在下層頭上；單排：跟前一隻同高 */
+                if (i > 0) {
+                    const Zombie* prev = &h->members[i - 1];
+                    float rise = (horde_slot_layer(i) > 0) ? HORDE_STACK_RISE : 0.0f;
+                    if (!prev->onGround) {
+                        z->pos.y = prev->pos.y - rise;
+                        z->vel.y = prev->vel.y;
                         z->onGround = false;
                     }
-                    z->jumpDelay = below->jumpDelay;
-                    z->airTime   = below->airTime;
-                    z->jumpCutAt = below->jumpCutAt;
+                    z->airTime   = prev->airTime;
+                    z->jumpCutAt = prev->jumpCutAt;
+                    z->jumpDelay = prev->jumpDelay;
+                    /* 前一隻還在排隊等起跳：新的排在牠後面，要再晚一點跳 */
+                    if (prev->jumpDelay >= 0.0f && rise == 0.0f && h->vel.x > 0.0f) {
+                        z->jumpDelay += horde_spacing(h) / h->vel.x;
+                    }
                 }
             }
         } else {
@@ -176,8 +182,24 @@ void horde_release_jump(Horde* h)
     }
 }
 
+/* 形態切換讓間距改變時：還沒起跳的殭屍離起跳點的距離變了，排好的延遲跟著補正，
+ * 起跳地點才會跟帶頭的一致 */
+static void respace_pending_jumps(Horde* h, float oldSpacing)
+{
+    float diff = horde_spacing(h) - oldSpacing;
+    if (diff == 0.0f || h->vel.x <= 0.0f) return;
+    int visible = horde_visible_count(h);
+    for (int i = 1; i < visible; i++) {
+        Zombie* z = &h->members[i];
+        if (z->jumpDelay < 0.0f) continue;
+        z->jumpDelay += (float)horde_slot_column(i) * diff / h->vel.x;
+        if (z->jumpDelay < 0.0f) z->jumpDelay = 0.0f;
+    }
+}
+
 void horde_activate_skill(Horde* h, SkillType type, float duration)
 {
+    float oldSpacing = horde_spacing(h);
     if (type == SKILL_NONE) {
         if (h->currentSkill != SKILL_NONE) h->events.skillEnded = true;   /* 提前結束 */
     } else {
@@ -185,6 +207,7 @@ void horde_activate_skill(Horde* h, SkillType type, float duration)
     }
     h->currentSkill = type;
     h->skillTimer = duration;
+    respace_pending_jumps(h, oldSpacing);
 }
 
 void horde_update(Horde* h, float dt)
@@ -194,9 +217,11 @@ void horde_update(Horde* h, float dt)
     if (h->currentSkill != SKILL_NONE) {
         h->skillTimer -= dt;
         if (h->skillTimer <= 0.0f) {
+            float oldSpacing = horde_spacing(h);
             h->currentSkill = SKILL_NONE;
             h->skillTimer = 0.0f;
             h->events.skillEnded = true;
+            respace_pending_jumps(h, oldSpacing);
         }
     }
     /* 2. 往右跑 */
@@ -303,10 +328,12 @@ int horde_visible_count(const Horde* h)
 
 float horde_spacing(const Horde* h)
 {
+    /* 機甲外殼比殭屍寬，間距要拉開；隻數多時一樣會擠緊，整排不超過 HORDE_MAX_LENGTH */
+    float base = (h->currentSkill == SKILL_MECHA) ? HORDE_MECHA_SPACING : HORDE_SPACING;
     int cols = column_count(h);
-    if (cols <= 1) return HORDE_SPACING;
+    if (cols <= 1) return base;
     float fit = HORDE_MAX_LENGTH / (float)(cols - 1);
-    return fit < HORDE_SPACING ? fit : HORDE_SPACING;
+    return fit < base ? fit : base;
 }
 
 int horde_slot_column(int i)
