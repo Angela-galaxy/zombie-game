@@ -533,14 +533,20 @@ static void update_camera(const Game *g)
     float dt = g->time - lastGameTime;
     if (dt < 0.0f) { camX = 0.0f; dt = 0.0f; }   // 重新開始：時間倒退
     if (dt > 0.1f) dt = 0.1f;                     // LAG/暫停後限制最大步進
+    // 鏡頭只錨定領頭殭屍（畫面 35% 處）。隊形越長，隊尾落在畫面左側
+    // 外面是正常的（像《Zombie Tsunami》）；若改成「跟隨隊尾」，
+    // 領頭殭屍就會被拖離錨點、越跑越前面，甚至跑出畫面。
     float target = horde_front(g) - WIDTH * CAM_ANCHOR;
     if (target < 0.0f) target = 0.0f;
-    // Keep the last visible sprite inside the viewport, including a crowded start.
-    int n=g->horde.count<HORDE_MAX_VISIBLE?g->horde.count:HORDE_MAX_VISIBLE;
-    bool followTail=n>1 && g->horde.members[n-1].alive && fabsf(g->horde.members[0].pos.x-g->horde.pos.x)<1;
-    if(followTail)target=fminf(target,g->horde.members[n-1].pos.x-22);
-    if(followTail)camX=fminf(camX,g->horde.members[n-1].pos.x-8);
     camX += (target - camX) * fminf(1.0f, dt * CAM_SMOOTH);
+    // Only compensate the part of forward travel missed by the smooth follow.
+    // Never advance beyond the target; reserve 4 logical pixels for shake.
+    if (dt > 0.0f) {
+        float missed = g->horde.vel.x * dt * (1.0f - fminf(1.0f, dt * CAM_SMOOTH));
+        camX += fminf(fmaxf(0.0f, target - camX), fmaxf(0.0f, missed));
+        float limit = WIDTH * 0.40f - ZOMBIE_WIDTH * 0.5f - 4.0f;
+        camX = fmaxf(camX, horde_front(g) - limit);
+    }
     lastGameTime = g->time;
 }
 
