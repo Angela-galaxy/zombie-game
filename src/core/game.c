@@ -357,8 +357,9 @@ void game_update(Game* g, float dt)
     /* 碰撞：金幣→計分、炸彈→－1 隻、寶箱→開技能、道具→變身 */
     handle_collisions(g);
 
-    /* 回收：被吃掉的、已處理的、或被拋在畫面後面的清掉，避免陣列無限累積 */
-    entity_manager_update(&g->entities, g->horde.pos.x - 100.0f);
+    /* 回收：被吃掉的、已處理的、或被拋在畫面後面的清掉，避免陣列無限累積。
+     * 炸彈例外：沒爆炸的炸彈要等帶頭殭屍跑過它 360px 才移除（見 entity_manager.c） */
+    entity_manager_update(&g->entities, g->horde.pos.x - 100.0f, g->horde.pos.x);
 
     /* 過關／Game Over 判定 */
     if (score_is_cleared(&g->score)) {

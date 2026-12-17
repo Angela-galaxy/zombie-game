@@ -48,7 +48,9 @@ bool entity_manager_spawn_chest(EntityManager* em, float x, float y);
 bool entity_manager_spawn_pickup(EntityManager* em, float x, float y, SkillType type);
 
 /* 回收：移除「已被吃／已處理」或「掉到 leftEdgeX 左邊（飛出畫面）」的物件。
- * leftEdgeX = 世界座標中畫面的左緣；game.c 每幀呼叫，避免陣列無限累積。 */
-void entity_manager_update(EntityManager* em, float leftEdgeX);
+ * leftEdgeX = 世界座標中畫面的左緣；game.c 每幀呼叫，避免陣列無限累積。
+ * leaderX   = 帶頭殭屍（horde.pos.x）的世界座標；未爆炸的炸彈要等
+ *             帶頭殭屍跑過它超過 BOMB_BEHIND_LEADER_PX（360px）才移除。 */
+void entity_manager_update(EntityManager* em, float leftEdgeX, float leaderX);
 
 #endif /* ENTITY_MANAGER_H */

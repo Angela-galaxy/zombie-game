@@ -55,7 +55,7 @@ bool entity_manager_spawn_pickup(EntityManager* em, float x, float y, SkillType 
     return true;
 }
 
-void entity_manager_update(EntityManager* em, float leftEdgeX)
+void entity_manager_update(EntityManager* em, float leftEdgeX, float leaderX)
 {
     /* 人：移除「被吃掉的」與「掉到畫面左緣左邊（被殭屍群拋在後面）」的 */
     int w = 0;
@@ -81,11 +81,12 @@ void entity_manager_update(EntityManager* em, float leftEdgeX)
     }
     em->coinCount = w;
 
-    /* 炸彈：移除「已爆炸的」與「掉到畫面左緣左邊」的 */
+    /* 炸彈：移除「已爆炸的」；沒爆炸的炸彈要等帶頭殭屍跑過它超過
+     * BOMB_BEHIND_LEADER_PX（360px）才消失（組員A規則） */
     w = 0;
     for (int i = 0; i < em->bombCount; i++) {
         Bomb* b = &em->bombs[i];
-        bool keep = !b->exploded && (b->pos.x + BOMB_WIDTH >= leftEdgeX);
+        bool keep = !b->exploded && (b->pos.x > leaderX - BOMB_BEHIND_LEADER_PX);
         if (keep) {
             if (w != i) em->bombs[w] = em->bombs[i];
             w++;
