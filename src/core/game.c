@@ -3,7 +3,6 @@
 #include <string.h>
 #include <stdlib.h>   /* rand()：隨機生成人與場景物件 */
 #include <time.h>    /* time()：當 random seed */
-#include <math.h>    /* sinf()：氣球懸浮搖擺 */
 
 /* 碰撞盒尺寸直接用各物件標頭檔的常數（COIN_WIDTH、BOMB_WIDTH…），
  * 確保生成、碰撞、回收、繪製四邊永遠一致 */
@@ -12,7 +11,7 @@
 #define COIN_VALUE   10        /* 每枚金幣的值（＝積分） */
 #define EAT_SCORE    5         /* 吃 1 個人給幾分 */
 
-/* 氣球／海嘯常數定義在 game.h（BALLOON_HOVER_HEIGHT、TSUNAMI_LIFT_PER_WAVE 等） */
+/* 海嘯常數定義在 game.h（TSUNAMI_LIFT_PER_WAVE）；氣球常數在 horde.h */
 
 /* --- 碰撞盒小工具 --- */
 static Rect coin_rect(const Coin* c)     { Rect r = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };   return r; }
@@ -68,6 +67,26 @@ void game_next_level(Game* g)
     g->state = GAME_STATE_THEME_SELECT;    /* 下一關：再選風格 */
 }
 
+/* 沿跳躍弧線生成金幣（4～5 枚，只取拋物線中段）
+ * 弧寬 210px、拱高 150px——略低於跳躍極限（227px / 160px），確保跳得上去就吃得到。
+ * t 只取 0.2～0.8：最低一枚離地約 96px，整串都是空中弧線、不貼地。
+ * 物理依據：ZOMBIE_JUMP_SPEED=620, GRAVITY=1200, 跑速≈220px/s */
+static void spawn_coin_arc(EntityManager* em, float x, float groundY)
+{
+    const float arcWidth  = 210.0f;
+    const float arcHeight = 150.0f;
+    int n = 4 + rand() % 2;   /* 4～5 枚 */
+
+    for (int i = 0; i < n; i++) {
+        float t = 0.2f + (float)i / (float)(n - 1) * 0.6f;   /* 0.2 ～ 0.8，只取中段 */
+        float coinX = x + t * arcWidth;
+        /* 拋物線：y = arcHeight * (1 - (2t-1)²)，中段最低也有 96px 離地 */
+        float u = 2.0f * t - 1.0f;
+        float coinY = groundY - arcHeight * (1.0f - u * u);
+        entity_manager_spawn_coin(em, coinX, coinY, COIN_VALUE);
+    }
+}
+
 /* 在 (x, y) 生成一組場景物件（金幣列／地上的人／炸彈／寶箱／空段） */
 static void spawn_chunk(Game* g, float x)
 {
@@ -77,11 +96,15 @@ static void spawn_chunk(Game* g, float x)
     bool highDiff = score_is_high_diff(&g->score);   /* 高難度區：炸彈變多 */
 
     if (r < 35) {
-        /* 金幣列：3～5 枚，高度-random（有些要跳起來吃） */
-        int n = 3 + rand() % 3;
-        for (int i = 0; i < n; i++) {
-            float y = groundY - 40.0f - (float)(rand() % 80);
-            entity_manager_spawn_coin(em, x + (float)i * 30.0f, y, COIN_VALUE);
+        /* 金幣：一半隨機高度、一半跳躍弧線 */
+        if (rand() % 2) {
+            spawn_coin_arc(em, x, groundY);
+        } else {
+            int n = 3 + rand() % 3;
+            for (int i = 0; i < n; i++) {
+                float y = groundY - 40.0f - (float)(rand() % 80);
+                entity_manager_spawn_coin(em, x + (float)i * 30.0f, y, COIN_VALUE);
+            }
         }
     } else if (r < 55) {
         /* 地上的人：1～2 個 */
@@ -127,7 +150,7 @@ static void handle_collisions(Game* g)
     Rect hr = horde_get_rect(&g->horde);     /* 炸彈快速排除用 */
     EntityManager* em = &g->entities;
 
-    /* 金幣：碰到 → collected、分數 +value */
+    /* 金幣：碰到 → collected、分數 +value（只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->coinCount; i++) {
         Coin* c = &em->coins[i];
         if (c->collected) continue;
@@ -137,7 +160,7 @@ static void handle_collisions(Game* g)
         g->eventFlags |= GAME_EVT_COIN;
     }
 
-    /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1 */
+    /* 炸彈：碰到 → 爆炸；免疫形態無傷，否則殭屍 -1（任何一隻碰到都觸發） */
     for (int i = 0; i < em->bombCount; i++) {
         Bomb* b = &em->bombs[i];
         if (b->exploded) continue;
@@ -149,7 +172,7 @@ static void handle_collisions(Game* g)
         if (!bomb_immune(g)) horde_shrink(&g->horde, 1);
     }
 
-    /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方） */
+    /* 寶箱：碰到 → 打開，隨機掉出一個「已解鎖」技能道具（掉在寶箱前方；只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->chestCount; i++) {
         Chest* c = &em->chests[i];
         if (c->opened) continue;
@@ -163,7 +186,7 @@ static void handle_collisions(Game* g)
         }
     }
 
-    /* 技能道具：碰到 → 變身（啟動技能倒數） */
+    /* 技能道具：碰到 → 變身（啟動技能倒數；只有帶頭殭屍碰得到） */
     for (int i = 0; i < em->pickupCount; i++) {
         PowerUp* p = &em->pickups[i];
         if (p->collected) continue;
@@ -215,37 +238,9 @@ static void apply_skill_effects(Game* g, float dt)
         break;
 
     case SKILL_BALLOON:
-        /* 飄浮空中：慢慢升到固定高度後隨正弦波輕輕搖擺；按住則下降
-         * （地板該層地面，不會沉到地底）。技能結束時 onGround 是 false →
-         * 靠重力自然落回地面。
-         * 懸浮高度＝BALLOON_HOVER_HEIGHT（game.h 常數）；上層再疊一個堆疊高度，
-         * 上下層不壓在一起 */
-        {
-            int visible = horde_visible_count(h);
-            for (int i = 0; i < visible; i++) {
-                Zombie* z = &h->members[i];
-                float layerRise = (float)horde_slot_layer(i) * HORDE_STACK_RISE;
-                float hoverY = h->groundY - BALLOON_HOVER_HEIGHT - layerRise;
-                if (g->hold) {
-                    /* 按住：下降；不低於該層地面 */
-                    float floorY = h->groundY - ZOMBIE_HEIGHT - layerRise;
-                    float y = z->pos.y + BALLOON_DESCEND_SPEED * dt;
-                    if (y > floorY) y = floorY;
-                    float_place(z, y);
-                } else {
-                    /* 放開：朝「搖擺中的懸浮點」上升；到達後跟著正弦波上下 */
-                    float target = hoverY + sinf(g->time * BALLOON_BOB_FREQ) * BALLOON_BOB_AMP;
-                    float y = z->pos.y;
-                    if (y > target) {
-                        y -= BALLOON_RISE_SPEED * dt;
-                        if (y < target) y = target;   /* 不超過目標 */
-                    } else {
-                        y = target;                   /* 懸浮：跟著搖擺 */
-                    }
-                    float_place(z, y);
-                }
-            }
-        }
+        /* 飄浮空中：快速升到懸浮高度＋搖擺；按住則下降。
+         * 行為本體在 horde_balloon_update()（objects 範圍） */
+        horde_balloon_update(h, dt, g->hold);
         break;
 
     case SKILL_TSUNAMI:

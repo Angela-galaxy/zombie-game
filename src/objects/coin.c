@@ -20,7 +20,7 @@ int coin_check(Coin* c, const Horde* h)
     if (c->collected || horde_is_empty(h)) return 0;
 
     Rect cr = { c->pos.x, c->pos.y, COIN_WIDTH, COIN_HEIGHT };
-    if (!physics_rect_overlap(cr, horde_get_rect(h))) return 0;
+    if (!horde_leader_overlaps(h, cr)) return 0;   /* 只有帶頭殭屍撿得到 */
 
     c->collected = true;     /* 自動撿起 */
     return c->value;         /* 分數由呼叫端加進計分系統 */

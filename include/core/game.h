@@ -35,12 +35,8 @@ typedef enum {
 #define GAME_EVT_SKILL_OFF (1u << 6)   /* 這幀技能結束（倒數歸零／浪歸零） */
 
 /* --- 技能動畫常數（game.c 使用；各分支合併時只調這裡、不動邏輯） --- */
-#define BALLOON_HOVER_HEIGHT   170.0f   /* 氣球懸浮高度：殭屍左上角離地面線幾像素 */
-#define BALLOON_RISE_SPEED     40.0f    /* 氣球放開後上升速度（像素/秒） */
-#define BALLOON_DESCEND_SPEED  120.0f   /* 氣球按住時下降速度（像素/秒） */
-#define BALLOON_BOB_AMP        6.0f     /* 氣球懸浮搖擺幅度（像素） */
-#define BALLOON_BOB_FREQ       3.0f     /* 氣球懸浮搖擺角頻率（弧度/秒，週期約 2.1 秒） */
 #define TSUNAMI_LIFT_PER_WAVE  1.0f     /* 海嘯：浪高每單位讓殭屍群抬升幾像素（1:1 映射） */
+/* 氣球常數已移至 objects/horde.h（BALLOON_FLOAT_HEIGHT 等） */
 
 typedef struct {
     GameState     state;          /* 目前狀態 */

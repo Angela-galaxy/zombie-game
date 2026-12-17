@@ -49,6 +49,13 @@ typedef struct {
     bool      skillEnded;     /* 技能是否結束（時間到或提前結束） */
 } HordeEvents;
 
+/* --- 氣球技能參數（飄浮行為；要調整手感直接改這裡） --- */
+#define BALLOON_FLOAT_HEIGHT  220.0f  /* 懸浮高度：地面頂上幾像素 */
+#define BALLOON_RISE_SPEED    120.0f  /* 上升速度（像素/秒） */
+#define BALLOON_FALL_SPEED    150.0f  /* 按住時下降速度（像素/秒） */
+#define BALLOON_BOB_AMP         8.0f  /* 懸浮時上下搖擺振幅（像素） */
+#define BALLOON_BOB_FREQ        2.0f  /* 搖擺頻率（次/秒） */
+
 typedef struct {
     Vector2D  pos;            /* 群體位置（＝最前面那隻的左上角） */
     Vector2D  vel;            /* 速度（x = 跑速；y = 最前面那隻的垂直速度） */
@@ -86,6 +93,12 @@ void horde_release_jump(Horde* h);
 /* 啟動技能：切換形態並開始倒數 duration 秒（type = SKILL_NONE 表示提前結束技能） */
 void horde_activate_skill(Horde* h, SkillType type, float duration);
 
+/* 氣球技能飄浮（每幀呼叫，在 horde_update() 之後）：
+ * 快速升到 BALLOON_FLOAT_HEIGHT 高度懸浮並上下搖擺；
+ * hold = true 時下降。非氣球形態直接 return。
+ * 技能結束靠重力自然落地（vel.y = 0、onGround = false）。 */
+void horde_balloon_update(Horde* h, float dt, bool hold);
+
 /* 每幀更新：往右跑、每隻殭屍的重力／跳躍、技能倒數 */
 void horde_update(Horde* h, float dt);
 
@@ -109,6 +122,12 @@ Rect horde_get_rect(const Horde* h);
 
 /* 取出這段時間累積的事件並歸零（每幀在 game_update 之後呼叫一次，用來播音效） */
 HordeEvents horde_take_events(Horde* h);
+
+/* 是否有「任何一隻」殭屍的碰撞盒與 rect 重疊？
+ * 先用整群包絡框粗筛，再逐隻 AABB 細查；
+ * 避免殭屍依序跳躍時「整群框碰到、但實際沒有個別殭屍碰到」的誤判。
+ * 用途：炸彈、障礙物（任何一隻碰到都觸發）。 */
+bool horde_overlaps_rect(const Horde* h, Rect r);
 
 /* 畫面上看得到幾隻（＝ min(count, HORDE_MAX_VISIBLE)） */
 int horde_visible_count(const Horde* h);

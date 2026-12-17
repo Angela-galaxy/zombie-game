@@ -834,15 +834,15 @@ static void entities(const Game *g, const ThemeInfo *art, ThemeType theme)
         if (b->exploded) continue;
         int x = (int)roundf(view_x(b->pos.x)), y = (int)roundf(b->pos.y);
         if (b->inAir) {
-            DrawLine(x, y - 15, x + 12, y, WHITE);
-            DrawLine(x + 24, y - 15, x + 12, y, WHITE);
-            DrawRectangle(x - 3, y - 19, 30, 5, coral);
+            DrawLine(x, y - 15, x + 14, y, WHITE);
+            DrawLine(x + 28, y - 15, x + 14, y, WHITE);
+            DrawRectangle(x - 3, y - 19, 34, 5, coral);
         }
-        DrawCircle(x+12,y+12,12,Fade(coral,.68f));
-        if (draw_variant(theme,"bomb",i%5+1,-1,art->bombPath, x, y, 24, 24)) continue;
-        DrawCircle(x + 12, y + 12, 12, coral);
-        DrawCircle(x + 12, y + 12, 9, ink);
-        centered("!", x + 12, y + 4, 16, WHITE);
+        DrawCircle(x+14,y+14,14,Fade(coral,.68f));
+        if (draw_variant(theme,"bomb",i%5+1,-1,art->bombPath, x, y, 28, 28)) continue;
+        DrawCircle(x + 14, y + 14, 14, coral);
+        DrawCircle(x + 14, y + 14, 11, ink);
+        centered("!", x + 14, y + 6, 16, WHITE);
     }
     for (int i = 0; i < e->chestCount && i < MAX_CHESTS; ++i) {
         const Chest *c = &e->chests[i];

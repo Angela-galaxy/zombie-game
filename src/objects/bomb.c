@@ -10,16 +10,19 @@ void bomb_init(Bomb* b, float x, float y, bool inAir)
     b->inAir = inAir;
 }
 
-bool bomb_check(Bomb* b, Horde* h)
+bool bomb_check(Bomb* b, Horde* h, int playerLevel)
 {
     if (b->exploded || horde_is_empty(h)) return false;
 
-    /* TODO: 機甲、海嘯、（龍滿級）可無傷消滅炸彈——尚未實作 */
-
     Rect br = { b->pos.x, b->pos.y, BOMB_WIDTH, BOMB_HEIGHT };
-    if (!physics_rect_overlap(br, horde_get_rect(h))) return false;
+    if (!horde_overlaps_rect(h, br)) return false;
 
-    b->exploded = true;
-    horde_shrink(h, 1);      /* 被炸 → 殭屍 -1 */
+    b->exploded = true;   /* 炸彈一定消失（免疫形態也是「無傷摧毀」） */
+
+    /* 免疫形態：機甲、海嘯、滿級龍 → 無傷；其他 → 殭屍 -1 */
+    SkillType s = h->currentSkill;
+    bool immune = (s == SKILL_MECHA || s == SKILL_TSUNAMI ||
+                   (s == SKILL_DRAGON && powerup_is_max_level(SKILL_DRAGON, playerLevel)));
+    if (!immune) horde_shrink(h, 1);
     return true;
 }
